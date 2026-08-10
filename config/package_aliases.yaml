@@ -1,18 +1,24 @@
-# Manual package name overrides where canonicalization rules are insufficient.
-# Phase 0. Expect to grow this — track the count as a quality metric.
+# Manual package-name overrides, applied AFTER structural canonicalization
+# (see src/fce/normalize/packages.py). Format:  ecosystem: { alias: canonical }
 #
-# Format:  ecosystem: { alias: canonical }
+# MEASURED (docs/normalization-notes.md): across 166 unambiguous 1:1 (CVE, version)
+# groups on two Debian releases, Trivy and Grype agreed on the binary package name
+# with ZERO aliases needed. The obvious-looking pairs (libssl3 -> openssl,
+# libcurl4 -> curl, openssl-libs -> openssl, ...) are sibling *binary* packages
+# built from one *source* package; both scanners correctly report both. Aliasing
+# them would be a FALSE MERGE that deletes a real finding (principle P5).
+#
+# So deb and rpm start EMPTY. Source-package grouping (e.g. "upgrade the openssl
+# source") belongs in Phase 5 (issues -> remediation action), not here.
+#
+# Track the size of this file as a quality metric — every entry is normalization
+# debt that should be justified by measured disagreement, never a guess.
 
-deb:
-  libssl1.1: openssl
-  libssl3: openssl
-  libcurl4: curl
-  zlib1g: zlib
+deb: {}   # measured: 0 aliases needed across 166 1:1 groups (Debian 10 + 12)
+rpm: {}   # unmeasured (no rpm images yet); do NOT seed speculatively
+apk: {}   # unmeasured
 
-rpm:
-  openssl-libs: openssl
-
-pypi: {}   # PEP 503 normalization handles most cases in code
-npm: {}
-maven: {}
-go: {}
+pypi: {}   # PEP 503 normalization handled in code; overrides unmeasured (Phase 3)
+npm: {}    # unmeasured
+maven: {}  # unmeasured
+go: {}     # unmeasured

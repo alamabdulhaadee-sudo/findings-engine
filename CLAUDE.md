@@ -147,6 +147,24 @@ source) · `ProvenanceClaim` (ami_id, base_image_digest, iac_module,
 package_manifest, ...) · `Finding` · `Asset` · `Issue` · `RemediationAction` ·
 `MergeDecision`.
 
+**Phase 0 additions to §5** (empirical justification in
+`docs/normalization-notes.md`, decision record in `docs/STATE.md`):
+
+- `Finding.severity_method: SeverityMethod` (`cvss` | `native_map` |
+  `imputed_default`). Severity is kept **per source** and never collapsed here;
+  `UNKNOWN` is missing data → imputed neutral **50** (never a low score), flagged
+  so issue-level aggregation prefers a source that actually measured severity.
+- `Finding.fixed_versions: list[str]` + `fix_state: FixState` replace §5's scalar
+  `fixed_version` (Trivy string vs Grype array; "no fix" ≠ "undetermined").
+- New `ScanOutcome` model + `ScanStatus` enum. **Absence of findings is not
+  evidence of safety** — any "clean" inference must gate on
+  `ScanOutcome.coverage_trustworthy` (Trivy silently returns 0 findings on EOSL
+  distros). Persisted in a `scan_outcomes` table.
+- `config/package_aliases.yaml` starts **empty for deb and rpm**: measured 0
+  aliases across 166 1:1 groups; sibling binaries (`openssl`/`libssl3`) are
+  distinct packages and merging them is a false merge (P5). The Tier 2 vuln
+  fingerprint keys on `(asset_id, cve_id, ecosystem, package_canonical)`.
+
 Invariants that must hold and should be covered by tests:
 
 - `finding_id = uuid5(NAMESPACE_URL, f"{source}:{source_native_id}")` — ingestion

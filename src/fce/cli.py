@@ -26,7 +26,9 @@ def stats() -> None:
 
 
 @app.command()
-def ingest(source: str = typer.Option(..., "--source"), path: str = typer.Option(..., "--path")) -> None:
+def ingest(
+    source: str = typer.Option(..., "--source"), path: str = typer.Option(..., "--path")
+) -> None:
     """Ingest scanner output into the store. [Phase 0]"""
     raise NotImplementedError("Phase 0")
 
