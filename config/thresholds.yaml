@@ -1,0 +1,14 @@
+# Tier 3 semantic dedup thresholds. Phase 4.
+# Choose these from the precision-recall curve, not intuition.
+
+tau_high: 0.90      # >= : auto-merge
+tau_low:  0.55      # <  : reject
+                    # between: route to human review
+
+tau_cohesion: 0.70  # min mean pairwise similarity for a transitive cluster
+max_cluster_size: 25
+
+blocking:
+  min_pair_completeness: 0.95
+  max_reduction_ratio: 0.001
+  minhash_bands: 4

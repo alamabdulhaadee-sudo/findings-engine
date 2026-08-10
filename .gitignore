@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets — never commit
+.env
+*.pem
+credentials*
+!.env.example
+
+# Data — large or regenerable
+data/raw/**
+data/intel/**
+data/synthetic/**
+*.duckdb
+*.parquet
+!data/fixtures/**
+!data/**/.gitkeep
+
+# Scan targets (cloned repos)
+targets/
+
+# Models
+models/
+.cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

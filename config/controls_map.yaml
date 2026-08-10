@@ -1,0 +1,35 @@
+# Canonical control IDs. Phase 3.
+# Checkov, tfsec, Trivy-IaC, Prowler and Security Hub all name the same check
+# differently. Map them onto one internal key so Tier 2 fingerprints can match.
+#
+# Build this EMPIRICALLY: run the scanners, extract distinct
+# (tool, rule_id, title) triples, then group by what they actually check.
+# Target ~75% coverage of your misconfiguration findings. Do not attempt
+# a complete mapping.
+
+controls:
+  S3_PUBLIC_READ:
+    title: S3 bucket allows public read access
+    cis: "2.1.5"
+    nist_800_53: [AC-3, AC-6]
+    mappings:
+      checkov: [CKV_AWS_20]
+      tfsec: [aws-s3-block-public-acls]
+      trivy: [AVD-AWS-0091]
+      securityhub: ["S3.2"]
+
+  SG_UNRESTRICTED_INGRESS:
+    title: Security group allows unrestricted ingress
+    cis: "5.2"
+    mappings:
+      checkov: [CKV_AWS_24, CKV_AWS_260]
+      tfsec: [aws-ec2-no-public-ingress-sgr]
+      securityhub: ["EC2.19"]
+
+  IAM_WILDCARD_ACTION:
+    title: IAM policy grants wildcard action
+    mappings:
+      checkov: [CKV_AWS_63]
+      tfsec: [aws-iam-no-policy-wildcards]
+
+# Add entries below as scripts/extract_rule_ids.py surfaces them.

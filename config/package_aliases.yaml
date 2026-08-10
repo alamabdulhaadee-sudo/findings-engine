@@ -1,0 +1,18 @@
+# Manual package name overrides where canonicalization rules are insufficient.
+# Phase 0. Expect to grow this — track the count as a quality metric.
+#
+# Format:  ecosystem: { alias: canonical }
+
+deb:
+  libssl1.1: openssl
+  libssl3: openssl
+  libcurl4: curl
+  zlib1g: zlib
+
+rpm:
+  openssl-libs: openssl
+
+pypi: {}   # PEP 503 normalization handles most cases in code
+npm: {}
+maven: {}
+go: {}

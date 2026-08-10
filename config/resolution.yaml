@@ -1,0 +1,25 @@
+# Asset entity resolution. Phase 1.
+
+claim_strength:
+  strong: [aws_instance_id, aws_arn, k8s_uid, container_image_digest,
+           mac_address, cloud_resource_id, repo_url]
+  weak:   [hostname, fqdn, private_ip, public_ip]
+
+# WEAK claims only bridge findings within this window — prevents a reassigned
+# DHCP address from merging two genuinely different hosts.
+weak_claim_window_hours: 24
+
+# WEAK-WEAK edges need this many independent findings from different sources.
+weak_corroboration_min: 2
+
+# Assets of different type never merge.
+enforce_type_separation: true
+
+# Refuse any merge producing two distinct values of the same STRONG kind.
+contradiction_detection: true
+
+asset_type_inference:
+  container:      [container_image_digest]
+  repo:           [repo_url]
+  host:           [aws_instance_id, mac_address, hostname]
+  cloud_resource: [aws_arn, cloud_resource_id]

@@ -1,0 +1,49 @@
+# Connector configuration. Credentials come from env vars only — never literals.
+
+defaults:
+  replay_dir: data/fixtures
+  time_window_days: 7
+
+sources:
+  trivy:
+    enabled: true
+    input_dir: data/raw/trivy
+
+  grype:
+    enabled: true
+    input_dir: data/raw/grype
+
+  semgrep:
+    enabled: false
+    input_dir: data/raw/semgrep
+    format: sarif
+
+  bandit:
+    enabled: false
+    input_dir: data/raw/bandit
+
+  checkov:
+    enabled: false
+    input_dir: data/raw/checkov
+
+  tfsec:
+    enabled: false
+    input_dir: data/raw/tfsec
+
+  securityhub:
+    enabled: false
+    region_env: AWS_REGION
+    profile_env: AWS_PROFILE
+    max_findings: 2000
+
+  splunk:
+    enabled: false
+    host_env: SPLUNK_HOST
+    token_env: SPLUNK_TOKEN
+    searches_dir: config/spl
+    detection_time_bucket_hours: 1   # tune this: test 0.25 / 1 / 4
+
+  sentinel:
+    enabled: false
+    workspace_env: SENTINEL_WORKSPACE_ID
+    kql_dir: config/kql

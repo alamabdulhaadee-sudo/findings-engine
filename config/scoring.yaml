@@ -1,0 +1,53 @@
+# Risk scoring weights. Phase 6.
+# factor_contributions MUST sum to score — assert this in tests.
+
+factors:
+  threat:
+    weight: 0.30
+    inputs:
+      epss_percentile:     { weight: 0.5 }
+      cisa_kev_member:     { weight: 0.4, boolean_value: 1.0 }
+      cvss_base:           { weight: 0.1 }   # low: theoretical severity, not observed exploitation
+
+  exposure:
+    weight: 0.20
+    inputs:
+      internet_facing:     { weight: 0.5 }
+      auth_required:       { weight: 0.3, inverted: true }
+      network_reachable:   { weight: 0.2 }
+
+  asset:
+    weight: 0.20
+    inputs:
+      environment:         { weight: 0.4, map: { prod: 1.0, staging: 0.5, dev: 0.2 } }
+      criticality:         { weight: 0.4 }   # 1-5 normalized
+      data_classification: { weight: 0.2, map: { restricted: 1.0, internal: 0.5, public: 0.2 } }
+
+  blast_radius:
+    weight: 0.15
+    inputs:
+      issues_resolved:      { weight: 0.6, scale: log }   # log, NOT linear
+      prod_assets_affected: { weight: 0.4, scale: log }
+
+  confidence:
+    weight: 0.15
+    inputs:
+      corroboration_count: { weight: 0.7, scale: log }
+      merge_confidence:    { weight: 0.3 }
+
+# Multiplicative dampeners, never additive, never below floor.
+modifiers:
+  floor: 0.50
+  compensating_controls:
+    waf_present:           0.85
+    edr_present:           0.90
+    not_network_reachable: 0.60
+    patch_scheduled:       0.75
+
+# Imputation when intel is unavailable (non-CVE findings have no EPSS).
+imputation:
+  epss_percentile_default: 0.30
+  mark_imputed: true
+
+overrides:
+  kev_prod_internet_facing_floor: 80.0
