@@ -1,0 +1,12 @@
+package,version,ecosystem,trivy_id,grype_id,source
+pip,23.0.1,pypi,CVE-2023-5752,GHSA-mq26-g339-26xf,osv.dev
+pip,23.0.1,pypi,CVE-2025-8869,GHSA-4xh5-x5gv-qwph,osv.dev
+pip,23.0.1,pypi,CVE-2026-1703,GHSA-6vgw-5pg2-w6jp,osv.dev
+pip,23.0.1,pypi,CVE-2026-3219,GHSA-58qw-9mgm-455v,osv.dev
+pip,23.0.1,pypi,CVE-2026-6357,GHSA-jp4c-xjxw-mgf9,osv.dev
+pip,23.0.1,pypi,CVE-2026-8643,GHSA-wf93-45jw-7689,osv.dev
+setuptools,57.5.0,pypi,CVE-2022-40897,GHSA-r9hx-vwmv-q579,osv.dev
+setuptools,57.5.0,pypi,CVE-2024-6345,GHSA-cx63-2mw6-8hw5,osv.dev
+setuptools,57.5.0,pypi,CVE-2025-47273,GHSA-5rjg-fvgr-3xxf,osv.dev
+setuptools,57.5.0,pypi,CVE-2026-59890,GHSA-h35f-9h28-mq5c,osv.dev
+wheel,0.44.0,pypi,CVE-2026-24049,GHSA-8rrh-rw8j-w5fx,osv.dev
