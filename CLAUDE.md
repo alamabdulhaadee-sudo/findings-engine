@@ -164,6 +164,10 @@ package_manifest, ...) · `Finding` · `Asset` · `Issue` · `RemediationAction`
   aliases across 166 1:1 groups; sibling binaries (`openssl`/`libssl3`) are
   distinct packages and merging them is a false merge (P5). The Tier 2 vuln
   fingerprint keys on `(asset_id, cve_id, ecosystem, package_canonical)`.
+- `Finding.vuln_id` holds the scanner's primary advisory id (CVE, but also
+  GHSA/DLA/TEMP). It is what the fingerprint keys on and what "distinct
+  vulnerabilities" counts — counting CVE-pattern only undercounts (Trivy
+  221 → 216, Grype 264 → 253 on python:3.8-slim).
 
 Invariants that must hold and should be covered by tests:
 

@@ -5,15 +5,15 @@ additions (SeverityMethod, FixState, ScanStatus) are justified empirically in
 docs/normalization-notes.md and recorded as deviations in docs/STATE.md.
 """
 
-from enum import Enum
+from enum import StrEnum
 
 
-class ClaimStrength(str, Enum):
+class ClaimStrength(StrEnum):
     STRONG = "strong"  # globally unique, safe to merge on alone
     WEAK = "weak"  # needs corroboration (hostname, IP, short name)
 
 
-class IdentityClaimKind(str, Enum):
+class IdentityClaimKind(StrEnum):
     AWS_INSTANCE_ID = "aws_instance_id"
     AWS_ARN = "aws_arn"
     K8S_UID = "k8s_uid"
@@ -27,7 +27,7 @@ class IdentityClaimKind(str, Enum):
     CLOUD_RESOURCE_ID = "cloud_resource_id"
 
 
-class ProvenanceClaimKind(str, Enum):
+class ProvenanceClaimKind(StrEnum):
     AMI_ID = "ami_id"
     BASE_IMAGE_DIGEST = "base_image_digest"
     IAC_MODULE = "iac_module"
@@ -36,7 +36,7 @@ class ProvenanceClaimKind(str, Enum):
     PIPELINE_ID = "pipeline_id"
 
 
-class FindingType(str, Enum):
+class FindingType(StrEnum):
     VULNERABILITY = "vulnerability"  # OCSF 2002
     MISCONFIGURATION = "misconfiguration"  # OCSF 2003
     SAST = "sast"  # OCSF 2002 variant
@@ -44,7 +44,7 @@ class FindingType(str, Enum):
     SECRET = "secret"
 
 
-class SeverityMethod(str, Enum):
+class SeverityMethod(StrEnum):
     """How ``Finding.severity_normalized`` was derived. Phase 0 addition.
 
     Records the provenance of the score so that issue-level aggregation (Phase 6)
@@ -58,7 +58,7 @@ class SeverityMethod(str, Enum):
     IMPUTED_DEFAULT = "imputed_default"  # no data (UNKNOWN/missing) -> neutral 50
 
 
-class FixState(str, Enum):
+class FixState(StrEnum):
     """Whether a fix is available. Phase 0 addition.
 
     ``NOT_FIXED`` (no fix exists) is a distinct, *known* state from ``UNKNOWN``.
@@ -72,7 +72,7 @@ class FixState(str, Enum):
     UNKNOWN = "unknown"
 
 
-class ScanStatus(str, Enum):
+class ScanStatus(StrEnum):
     """Per-(source, asset) scan coverage outcome. Phase 0 addition.
 
     Only ``SCANNED`` licenses inferring "clean" from an absence of findings. See

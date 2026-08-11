@@ -58,7 +58,7 @@ disallow_untyped_defs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["duckdb.*", "networkx.*", "sklearn.*", "sentence_transformers.*", "splunklib.*", "yaml.*"]
+module = ["duckdb.*", "networkx.*", "sklearn.*", "sentence_transformers.*", "splunklib.*", "yaml.*", "pandera.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

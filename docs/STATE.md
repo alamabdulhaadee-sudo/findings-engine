@@ -8,48 +8,49 @@
 
 ## Completed
 
-_(no phase fully complete yet)_
+- **Phase 0 — Foundation & Schema. GATE PASSED.** Two real sources (Trivy, Grype)
+  ingest into DuckDB idempotently, and package-name agreement is measured at 100%
+  (well above the ≥90% gate) by our own parser, reproducing the hand-measured jq
+  baseline exactly.
 
 ## Current numbers
 
+_Measured on the three baseline images (python:3.8-slim, node:14, ubuntu:18.04),
+via `fce ingest` + `fce stats`._
+
 | Metric | Value |
 |---|---|
-| Sources ingesting | 0 (connectors not built yet) |
-| Raw findings | — |
-| Issues | — |
-| Remediation actions | — |
-| Apparent assets → resolved | — |
-| Dedup precision | — |
-| Dedup recall | — |
-| F1 | — |
-| Review band % | — |
-| Reduction ratio (findings→issues→actions) | — |
-| Package-name agreement (manual baseline) | 166/166 1:1 groups, 100% (deb; from normalization-notes.md — code-measured version lands at ingest) |
-| Tests | 34 passing; ruff + mypy(strict) clean |
+| Sources ingesting | 2 (trivy, grype) |
+| Raw findings | 4568 (trivy 1838, grype 2730) |
+| python:3.8-slim distinct vuln IDs | trivy 221 · grype 264 · **shared 203** (18 trivy-only, 61 grype-only) |
+| Package-name agreement (1:1 groups) | **166/166 = 100%, 0 mismatches** (deb; python 120 + node 46) — code-measured |
+| Idempotent re-ingest | ✅ 0 new rows on 2nd pass |
+| EOSL coverage flag | ✅ ubuntu:18.04 + node:14 (debian 10) → eosl, coverage_trustworthy=False |
+| Quarantined rows | 0 |
+| Issues / Remediation actions | — (Phase 1 / Phase 5) |
+| Dedup precision / recall / F1 | — (Phase 2 harness) |
+| Reduction ratio (findings→issues→actions) | — (Phase 1+) |
+| Tests | 46 passing (44 + 2 real-data baseline; skip if data/raw absent); ruff + mypy(strict) clean |
 
 ## In progress
 
-**Phase 0 — steps 1–5 of 8 done (schema + normalization layer), reviewed & approved.**
+Nothing open. **Next: Phase 1 — asset resolution & deterministic dedup** (`/phase-1`).
+The `CONTAINER_IMAGE_DIGEST` STRONG claims emitted by both connectors, and the
+`vuln_fingerprint` key, are the inputs Phase 1's resolver and Tier 1/2 dedup build on.
 
-Done this session (plan-mode design approved first, per /phase-0):
-- `src/fce/models/` — full §5 model set + Phase 0 additions (see decisions below).
-  Enforced invariants with tests: idempotent `finding_id`, `raw` always retained,
-  every finding carries ≥1 `IdentityClaim`, JSON round-trip lossless (Hypothesis).
-- `src/fce/normalize/` — `packages.canonicalize_package` (measured: NO source
-  aliasing, deb clean), `fingerprint.vuln_fingerprint`
-  `(asset_id, cve_id, ecosystem, package_canonical)`, `severity.normalize_severity`
-  (UNKNOWN→imputed 50, CVSS-first), `identifiers` (CVE/CWE/GHSA), `paths`.
-- `config/package_aliases.yaml` emptied for deb **and** rpm (speculative seeds removed).
-- Docs synced in the same change: MASTER-CONTEXT §5 and CLAUDE.md core-data-model.
-
-Remaining for the Phase 0 gate (steps 6–8):
-- `connectors/trivy.py` + `grype.py` (emit CONTAINER_IMAGE_DIGEST STRONG claim,
-  BASE_IMAGE_DIGEST provenance, ecosystem, stable `source_native_id`, a
-  `ScanOutcome` per scan capturing Trivy `Metadata.OS.EOSL`).
-- `store/duckdb_store.py` (findings/assets/issues/…/`scan_outcomes`/`quarantine`;
-  idempotent upsert on `finding_id`; pandera at the ingest boundary).
-- `cli.py` `ingest` + `stats`; then run the code-measured ≥90% package-agreement
-  check on real data (the acceptance gate).
+Phase 0 delivered (schema + normalization approved in plan mode first, then connectors):
+- `src/fce/models/` — full §5 set + Phase 0 additions; invariants tested (idempotent
+  `finding_id`, `raw` retained, ≥1 `IdentityClaim`, lossless JSON round-trip).
+- `src/fce/normalize/` — `canonicalize_package` (NO source aliasing; deb measured
+  clean), `vuln_fingerprint`, `normalize_severity` (UNKNOWN→imputed 50, CVSS-first),
+  `identifiers`, `paths`.
+- `src/fce/connectors/` — `base` (protocol + shared digest/PURL/timestamp helpers),
+  `trivy`, `grype`. Both emit the STRONG image-digest claim; Grype adds
+  BASE_IMAGE_DIGEST provenance; stable content-based `source_native_id`.
+- `src/fce/store/duckdb_store.py` — idempotent upsert on `finding_id`, `scan_outcomes`
+  (with `coverage_trustworthy`), pandera(.polars) boundary check → `quarantine`.
+- `src/fce/stats.py` + `cli.py` `ingest`/`stats` — reproduce the jq baseline.
+- `data/fixtures/{trivy,grype}/` — trimmed committed fixtures for connector tests.
 
 ## Open problems
 
@@ -60,8 +61,19 @@ Remaining for the Phase 0 gate (steps 6–8):
 - **Canonicalization transforms for pypi/npm/maven/go are unmeasured** (Phase 0
   images are Debian-only). Covered by unit tests, not by real cross-tool data;
   re-measure in Phase 3 when those ecosystems appear. Marked `(unmeasured)` in code.
-- `fixed_versions` / `fix_state` and per-scan `ScanOutcome` are modeled but only get
-  populated once the connectors exist (step 6).
+- **EOSL semantics are broader than "zero findings."** Trivy flags node:14
+  (Debian 10, EOL 2026) as EOSL yet still returns 1450 findings; we mark it
+  PARTIAL / `coverage_trustworthy=False`. That is defensible (frozen vuln DB =
+  degraded coverage) but means "partial" ≠ "empty". Revisit if Phase 6 scoring
+  wants to distinguish "EOSL with findings" from "EOSL, silent".
+- **`fce ingest --path <dir>` ingests the whole directory**, incl. python:3.9 which
+  is not part of the documented baseline. The 221/264/203/166 reproduction ingests
+  the three baseline images specifically (see `tests/test_baseline.py`).
+- The real-data baseline test ingests the full (16 MB) node:14 Grype file, so
+  `make test` takes ~100 s locally; it is skipped where `data/raw` is absent.
+- Third-party `DeprecationWarning` from `pandera.polars` (`pl.concat how=`), not
+  our code.
+- **Python 3.14.4 venv** (above) still stands.
 
 ## Decisions differing from CLAUDE.md
 
@@ -77,6 +89,10 @@ Remaining for the Phase 0 gate (steps 6–8):
   - `config/package_aliases.yaml` empty for deb **and** rpm — measured 0 aliases;
     sibling binaries are distinct packages, merging them is a false merge (P5).
     rpm not in the original directive but is the same pattern; removed as unmeasured.
+  - `Finding.vuln_id` (added during connectors) — the scanner's primary advisory id
+    (CVE, but also GHSA/DLA/TEMP). Needed to count "distinct vulnerabilities"
+    faithfully: CVE-pattern-only undercounts (python:3.8-slim trivy 221→216,
+    grype 264→253). It is also the value the Tier 2 fingerprint keys on.
   MASTER-CONTEXT §5 and CLAUDE.md already reflect all of the above.
 - **2026-08-10 — checkov/networkx conflict, resolved during initial setup.**
   During environment setup, adding `checkov>=3.2` (which pins `networkx<2.7`)

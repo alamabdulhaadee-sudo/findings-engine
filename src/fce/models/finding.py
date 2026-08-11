@@ -46,6 +46,11 @@ class Finding(BaseModel):
     severity_normalized: int = Field(ge=0, le=100)
     severity_method: SeverityMethod
 
+    # The scanner's primary vulnerability identifier, verbatim: usually a CVE, but
+    # also GHSA/DLA/TEMP advisories (Trivy reports DLA-*/TEMP-*, Grype GHSA-*). This
+    # is the value the Tier 2 fingerprint keys on (a GHSA-only finding fingerprints
+    # on its GHSA id), and what "distinct vulnerabilities" is counted over.
+    vuln_id: str | None = None
     cve_ids: list[str] = Field(default_factory=list)
     cwe_ids: list[str] = Field(default_factory=list)
     cvss_vector: str | None = None

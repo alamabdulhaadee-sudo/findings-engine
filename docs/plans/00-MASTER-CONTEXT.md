@@ -203,6 +203,8 @@ class Finding(BaseModel):
     severity_normalized: int     # 0-100, see normalize/severity.py
     severity_method: SeverityMethod  # Phase 0 addition: imputed vs measured severity
 
+    vuln_id: str | None = None   # Phase 0: scanner's primary advisory id (CVE/GHSA/DLA);
+                                 #   the Tier 2 fingerprint keys on this, not cve_ids
     cve_ids: list[str] = []
     cwe_ids: list[str] = []
     cvss_vector: str | None = None

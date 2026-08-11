@@ -1,0 +1,97 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "ubuntu:18.04",
+  "ArtifactType": "container_image",
+  "CreatedAt": "2026-08-10T02:19:36.260325859-04:00",
+  "Metadata": {
+    "Size": 65528832,
+    "OS": {
+      "Family": "ubuntu",
+      "Name": "18.04",
+      "EOSL": true
+    },
+    "ImageID": "sha256:f9a80a55f492e823bf5d51f1bd5f87ea3eed1cb31788686aa99a2fb61a27af6a",
+    "DiffIDs": [
+      "sha256:548a79621a426b4eb077c926eabac5a8620c454fb230640253e1b44dc7dd7562"
+    ],
+    "RepoTags": [
+      "ubuntu:18.04"
+    ],
+    "RepoDigests": [
+      "ubuntu@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98"
+    ],
+    "Reference": "ubuntu:18.04",
+    "ImageConfig": {
+      "architecture": "amd64",
+      "container": "00da56b63e7a5e6508d4ff7a380a7fb2b4e7ffcb5dcf799d41cb75bf20f12132",
+      "created": "2023-05-30T09:32:09.432301537Z",
+      "docker_version": "20.10.21",
+      "history": [
+        {
+          "created": "2023-05-30T09:32:07.458866408Z",
+          "created_by": "/bin/sh -c #(nop)  ARG RELEASE",
+          "empty_layer": true
+        },
+        {
+          "created": "2023-05-30T09:32:07.512060632Z",
+          "created_by": "/bin/sh -c #(nop)  ARG LAUNCHPAD_BUILD_ARCH",
+          "empty_layer": true
+        },
+        {
+          "created": "2023-05-30T09:32:07.566627883Z",
+          "created_by": "/bin/sh -c #(nop)  LABEL org.opencontainers.image.ref.name=ubuntu",
+          "empty_layer": true
+        },
+        {
+          "created": "2023-05-30T09:32:07.623484379Z",
+          "created_by": "/bin/sh -c #(nop)  LABEL org.opencontainers.image.version=18.04",
+          "empty_layer": true
+        },
+        {
+          "created": "2023-05-30T09:32:09.125568601Z",
+          "created_by": "/bin/sh -c #(nop) ADD file:3c74e7e08cbf9a87694ce6fa541af617599680fa54d9e48556fc0fbc120b4a83 in / "
+        },
+        {
+          "created": "2023-05-30T09:32:09.432301537Z",
+          "created_by": "/bin/sh -c #(nop)  CMD [\"/bin/bash\"]",
+          "empty_layer": true
+        }
+      ],
+      "os": "linux",
+      "rootfs": {
+        "type": "layers",
+        "diff_ids": [
+          "sha256:548a79621a426b4eb077c926eabac5a8620c454fb230640253e1b44dc7dd7562"
+        ]
+      },
+      "config": {
+        "Cmd": [
+          "/bin/bash"
+        ],
+        "Env": [
+          "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        ],
+        "Image": "sha256:e24e6fe4d70b767b0621c909f548dab783f946ef6d9346ecc2272730b821a402",
+        "Labels": {
+          "org.opencontainers.image.ref.name": "ubuntu",
+          "org.opencontainers.image.version": "18.04"
+        }
+      }
+    },
+    "Layers": [
+      {
+        "Size": 65528832,
+        "Digest": "sha256:7c457f213c7634afb95a0fb2410a74b7b5bc0ba527033362c240c7a11bef4331",
+        "DiffID": "sha256:548a79621a426b4eb077c926eabac5a8620c454fb230640253e1b44dc7dd7562"
+      }
+    ]
+  },
+  "Results": [
+    {
+      "Target": "ubuntu:18.04 (ubuntu 18.04)",
+      "Class": "os-pkgs",
+      "Type": "ubuntu",
+      "Vulnerabilities": []
+    }
+  ]
+}
