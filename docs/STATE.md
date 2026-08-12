@@ -4,7 +4,7 @@
 > This is the file every new session reads first. Its only value is being
 > trustworthy — do not mark things done optimistically.
 
-**Last updated:** 2026-08-10
+**Last updated:** 2026-08-12
 
 ## Completed
 
@@ -12,6 +12,12 @@
   ingest into DuckDB idempotently, and package-name agreement is measured at 100%
   (well above the ≥90% gate) by our own parser, reproducing the hand-measured jq
   baseline exactly.
+- **11 real, OSV-verified GHSA/CVE duplicate pairs** captured from production PyPI
+  scans (`data/fixtures/known_duplicate_pairs.csv`; pip/setuptools/wheel — Trivy
+  reports the CVE, Grype the GHSA). All 11 GHSA IDs resolve through OSV to a CVE
+  present in the Trivy set (11/11, non-positional). These are the project's first
+  real *labeled* duplicate pairs. Documented in `docs/normalization-notes.md`;
+  pinned by `tests/test_known_duplicate_pairs.py`.
 
 ## Current numbers
 
@@ -27,16 +33,20 @@ via `fce ingest` + `fce stats`._
 | Idempotent re-ingest | ✅ 0 new rows on 2nd pass |
 | EOSL coverage flag | ✅ ubuntu:18.04 + node:14 (debian 10) → eosl, coverage_trustworthy=False |
 | Quarantined rows | 0 |
+| Real labeled duplicate pairs (GHSA/CVE) | **11** (pypi; OSV-verified 11/11) — do NOT merge under Tier 2 today (by design; Phase 4 closes via OSV alias resolution) |
 | Issues / Remediation actions | — (Phase 1 / Phase 5) |
 | Dedup precision / recall / F1 | — (Phase 2 harness) |
 | Reduction ratio (findings→issues→actions) | — (Phase 1+) |
-| Tests | 46 passing (44 + 2 real-data baseline; skip if data/raw absent); ruff + mypy(strict) clean |
+| Tests | 58 passing + 11 xfailed (real-data baseline skips if data/raw absent); ruff + mypy(strict) clean |
 
 ## In progress
 
-Nothing open. **Next: Phase 1 — asset resolution & deterministic dedup** (`/phase-1`).
-The `CONTAINER_IMAGE_DIGEST` STRONG claims emitted by both connectors, and the
-`vuln_fingerprint` key, are the inputs Phase 1's resolver and Tier 1/2 dedup build on.
+Nothing open. **Next: Phase 1 — asset resolution & deterministic dedup** (`/phase-1`),
+to be started in a fresh session. The `CONTAINER_IMAGE_DIGEST` STRONG claims emitted
+by both connectors, and the `vuln_fingerprint` key, are the inputs Phase 1's resolver
+and Tier 1/2 dedup build on. The 11 real GHSA/CVE pairs are a standing xfail
+(`tests/test_known_duplicate_pairs.py`) that Phase 4 (OSV alias resolution) must
+close — remove the marker when it starts passing.
 
 Phase 0 delivered (schema + normalization approved in plan mode first, then connectors):
 - `src/fce/models/` — full §5 set + Phase 0 additions; invariants tested (idempotent
@@ -58,9 +68,13 @@ Phase 0 delivered (schema + normalization approved in plan mode first, then conn
   permits it and mypy targets 3.12, but this deviates from the "Python 3.12" locked
   decision. Tests/lint pass on 3.14; decide whether to pin an explicit 3.12 venv
   before the interfaces harden. Low risk now, flagged so it isn't discovered later.
-- **Canonicalization transforms for pypi/npm/maven/go are unmeasured** (Phase 0
-  images are Debian-only). Covered by unit tests, not by real cross-tool data;
-  re-measure in Phase 3 when those ecosystems appear. Marked `(unmeasured)` in code.
+- **Canonicalization transforms for npm/maven/go are unmeasured** (Phase 0 images
+  are Debian-only). Covered by unit tests, not by real cross-tool data; re-measure
+  in Phase 3 when those ecosystems appear. Marked `(unmeasured)` in code. **PyPI is
+  now partly measured:** the 11 real pip/setuptools/wheel pairs confirm
+  `python-pkg`/`python` → `pypi` and 1:1 name agreement across tools; only the PEP
+  503 separator transform (no separator-bearing names in this set) stays
+  unit-tested-only. See `docs/normalization-notes.md`.
 - **EOSL semantics are broader than "zero findings."** Trivy flags node:14
   (Debian 10, EOL 2026) as EOSL yet still returns 1450 findings; we mark it
   PARTIAL / `coverage_trustworthy=False`. That is defensible (frozen vuln DB =

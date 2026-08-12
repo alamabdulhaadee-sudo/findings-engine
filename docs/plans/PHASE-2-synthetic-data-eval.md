@@ -100,6 +100,17 @@ For each finding selected for duplication, emit a variant with 1–4 mutations:
 
 Every emitted variant records its partner in `duplicate_pairs`.
 
+> **Validate the generator against real labeled pairs.** Phase 0 captured **11
+> real, OSV-verified GHSA/CVE duplicate pairs** from production PyPI scans
+> (`data/fixtures/known_duplicate_pairs.csv`; `pip`/`setuptools`/`wheel`, Trivy
+> reports the CVE, Grype the GHSA alias). These are ground truth the generator did
+> not invent, so use them to keep the synthetic `CVE-X` ↔ `GHSA-Y` mutation
+> honest: the generator's aliasing should **reproduce this pattern** — same asset,
+> same package/version, differing only in advisory scheme, non-positional — and
+> the harness should confirm the deterministic tiers miss these (they will, until
+> Phase 4) exactly as they miss the real 11. If the synthetic GHSA/CVE pairs are
+> easier to catch than the real ones, the mutation is too clean (see Traps).
+
 ### Hard negatives — the part people skip
 
 Without these, your precision number is meaningless. Generate pairs that look

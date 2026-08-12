@@ -18,7 +18,8 @@ deb: {}   # measured: 0 aliases needed across 166 1:1 groups (Debian 10 + 12)
 rpm: {}   # unmeasured (no rpm images yet); do NOT seed speculatively
 apk: {}   # unmeasured
 
-pypi: {}   # PEP 503 normalization handled in code; overrides unmeasured (Phase 3)
+pypi: {}   # measured: 0 aliases needed across 11 real pip/setuptools/wheel pairs
+           # (python-pkg/python → pypi, names agree 1:1). PEP 503 in code; overrides stay empty.
 npm: {}    # unmeasured
 maven: {}  # unmeasured
 go: {}     # unmeasured

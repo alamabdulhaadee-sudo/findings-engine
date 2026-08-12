@@ -109,15 +109,71 @@ zero aliases evidenced across 166 groups, `config/package_aliases.yaml` starts
 **empty** for `deb`.
 
 The function still needs case folding, PEP 503 normalization for PyPI, npm
-scoped packages, and Maven `groupId:artifactId` — none exercised by these
-images. Those remain **unmeasured** until Phase 3, and should be marked as such
-rather than assumed correct.
+scoped packages, and Maven `groupId:artifactId`. **PyPI is now partly measured:**
+the 11 real `pip` / `setuptools` / `wheel` pairs above confirm Trivy's
+`python-pkg` and Grype's `python` both canonicalize to `pypi`, and the names agree
+1:1 across both tools. The PEP 503 *separator* transform (`-_.` collapsing) is
+still not exercised — these three names contain no separators — so it stays
+unit-tested only. npm scoping and Maven coordinates remain **unmeasured** until
+Phase 3, and should be marked as such rather than assumed correct.
 
 **Where source-package grouping does belong: Phase 5.** "Upgrade the openssl
 source package" resolves findings across `openssl` and `libssl3` in one action.
 That is issues collapsing into a remediation action — not findings collapsing
 into an issue. The two-stage distinction this project rests on, visible in real
 data on day one.
+
+---
+
+## Vulnerability ID aliasing: GHSA vs CVE — 11 real labeled duplicate pairs
+
+On the PyPI layer of the scanned images (`pip`, `setuptools`, `wheel`), Trivy and
+Grype report the **same vulnerability under different advisory schemes**: Trivy
+emits the CVE, Grype emits the GitHub advisory (GHSA). Resolved through OSV
+(`osv.dev`), **all 11 GHSA IDs map to a CVE that is present in the Trivy set —
+11/11, no orphans, no hard negatives.** The pairing is *non-positional*
+(`GHSA-4xh5-x5gv-qwph` maps to the *second* pip CVE, not the first), so it can
+only be recovered by alias lookup, never by row order.
+
+These are the project's first **real, labeled duplicate pairs** — genuine
+same-vulnerability / same-package / same-asset findings that differ only in
+advisory scheme. They live in `data/fixtures/known_duplicate_pairs.csv` and are
+pinned by `tests/test_known_duplicate_pairs.py`.
+
+| Package | Version | Trivy (CVE) | Grype (GHSA) → OSV-resolved CVE |
+|---|---|---|---|
+| pip | 23.0.1 | CVE-2023-5752 | GHSA-mq26-g339-26xf → CVE-2023-5752 |
+| pip | 23.0.1 | CVE-2025-8869 | GHSA-4xh5-x5gv-qwph → CVE-2025-8869 |
+| pip | 23.0.1 | CVE-2026-1703 | GHSA-6vgw-5pg2-w6jp → CVE-2026-1703 |
+| pip | 23.0.1 | CVE-2026-3219 | GHSA-58qw-9mgm-455v → CVE-2026-3219 |
+| pip | 23.0.1 | CVE-2026-6357 | GHSA-jp4c-xjxw-mgf9 → CVE-2026-6357 |
+| pip | 23.0.1 | CVE-2026-8643 | GHSA-wf93-45jw-7689 → CVE-2026-8643 |
+| setuptools | 57.5.0 | CVE-2022-40897 | GHSA-r9hx-vwmv-q579 → CVE-2022-40897 |
+| setuptools | 57.5.0 | CVE-2024-6345 | GHSA-cx63-2mw6-8hw5 → CVE-2024-6345 |
+| setuptools | 57.5.0 | CVE-2025-47273 | GHSA-5rjg-fvgr-3xxf → CVE-2025-47273 |
+| setuptools | 57.5.0 | CVE-2026-59890 | GHSA-h35f-9h28-mq5c → CVE-2026-59890 |
+| wheel | 0.44.0 | CVE-2026-24049 | GHSA-8rrh-rw8j-w5fx → CVE-2026-24049 |
+
+### Four schemes per vulnerability — normalize to a canonical ID, don't pair schemes
+
+OSV returns more than the CVE. For a single vulnerability it typically lists
+**four alias schemes** — CVE, GHSA, **PYSEC**, and **BIT** — all pointing at one
+underlying advisory. Pairwise-matching schemes (CVE↔GHSA, then CVE↔PYSEC, then
+GHSA↔PYSEC, …) is O(schemes²) and brittle. **Phase 4 must resolve every advisory
+id to a single canonical vulnerability id** (via the OSV alias set) and key on
+*that*, rather than enumerating scheme-to-scheme pairs.
+
+### Why Tier 2 does not merge these today — and why that is correct for Phase 0
+
+The Tier 2 fingerprint keys on `(asset_id, cve_id, ecosystem, package_canonical)`
+using the scanner's **primary advisory id** (`Finding.vuln_id`). Trivy's `pip`
+finding fingerprints on `CVE-2023-5752`; Grype's on `GHSA-mq26-g339-26xf`.
+Different advisory id → different fingerprint → **the pair does not merge.** That
+is the intended Phase 0 behaviour: there is no alias resolution here, and adding
+one would be probabilistic before deterministic (P4). Closing this gap is Phase
+4's job, via OSV alias resolution to a canonical id. The gap is pinned by an
+`xfail(strict)` test that will begin passing — and must then have its marker
+removed — when Phase 4 lands.
 
 ---
 
@@ -200,8 +256,12 @@ Implications:
   releases. `package_aliases.yaml` starts empty. Do not seed with
   plausible-looking pairs — `openssl`/`libssl3` and the util-linux siblings are
   distinct packages, and merging them is a false merge.
-- Still required but **unmeasured**: case folding, PEP 503 for PyPI, npm
-  scoping, Maven coordinates. Deferred to Phase 3.
+- **PyPI ecosystem convergence (`python-pkg` / `python` → `pypi`) and name
+  agreement are now measured** on the 11 real `pip` / `setuptools` / `wheel`
+  pairs above (0 aliases needed — the names agree 1:1 across tools). Still
+  **unmeasured** on real cross-tool data until Phase 3: the PEP 503 separator
+  transform (no separator-bearing PyPI names in this set), npm scoping, and Maven
+  coordinates. Case folding is exercised everywhere.
 - Ecosystem is explicit in Grype (`.artifact.type`), derived in Trivy from
   `.Results[].Type` — the connector must supply it.
 - **Baseline: 166 groups, 100% agreement. The >=90% gate is already met for deb.**
