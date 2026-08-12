@@ -27,8 +27,9 @@ data/synthetic/**
 # Scan targets (cloned repos)
 targets/
 
-# Models
-models/
+# Downloaded ML model weights (sentence-transformers etc.) — anchored to repo
+# root so it does NOT match the source package src/fce/models/.
+/models/
 .cache/
 
 # OS / editor

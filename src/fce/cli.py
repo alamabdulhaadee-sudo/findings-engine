@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import os
+from collections import defaultdict
+from datetime import UTC, datetime
+from pathlib import Path
+
 import typer
 from rich.console import Console
+from rich.table import Table
+
+from fce.connectors import CONNECTORS, IngestContext
+from fce.stats import asset_overlap, assets_scanned_by_both, one_to_one_agreement
+from fce.store.duckdb_store import DuckDBStore
 
 app = typer.Typer(
     name="fce",
@@ -11,6 +22,8 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+DB_PATH = os.environ.get("FCE_DB", "data/fce.duckdb")
 
 
 @app.command()
@@ -20,15 +33,141 @@ def version() -> None:
 
 
 @app.command()
-def stats() -> None:
-    """Summarize what's currently in the store. [Phase 0]"""
-    raise NotImplementedError("Phase 0")
+def ingest(
+    source: str = typer.Option(..., "--source"), path: str = typer.Option(..., "--path")
+) -> None:
+    """Ingest scanner output into the store. [Phase 0]"""
+    if source not in CONNECTORS:
+        console.print(f"[red]Unknown source '{source}'. Known: {', '.join(CONNECTORS)}[/red]")
+        raise typer.Exit(1)
+    connector = CONNECTORS[source]
+    target = Path(path)
+    files = sorted(target.glob("*.json")) if target.is_dir() else [target]
+    files = [f for f in files if f.is_file()]
+    if not files:
+        console.print(f"[yellow]No JSON files found at {path}[/yellow]")
+        raise typer.Exit(1)
+
+    store = DuckDBStore(DB_PATH)
+    tot_new = tot_same = tot_q = 0
+    for fp in files:
+        try:
+            payload = json.loads(fp.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            console.print(f"[red]skip {fp.name}: {exc}[/red]")
+            continue
+        ctx = IngestContext(target=fp.stem, scanned_at=datetime.now(UTC))
+        result = connector.read(payload, ctx)
+        new, same, q = store.upsert_findings(result.findings)
+        store.upsert_scan_outcome(result.outcome)
+        for raw, reason in result.quarantined:
+            store.add_quarantine(source, raw, reason)
+        q += len(result.quarantined)
+        tot_new, tot_same, tot_q = tot_new + new, tot_same + same, tot_q + q
+        trust = "clean-if-empty" if result.outcome.coverage_trustworthy else "coverage NOT trusted"
+        console.print(
+            f"  {fp.name}: +{new} new, {same} unchanged, {q} quarantined "
+            f"| {result.outcome.status.value} ({trust})"
+        )
+    console.print(
+        f"[bold]{source}[/bold]: {tot_new} new, {tot_same} unchanged, {tot_q} quarantined "
+        f"across {len(files)} file(s). Store now holds {store.count_findings()} findings."
+    )
+    store.close()
 
 
 @app.command()
-def ingest(source: str = typer.Option(..., "--source"), path: str = typer.Option(..., "--path")) -> None:
-    """Ingest scanner output into the store. [Phase 0]"""
-    raise NotImplementedError("Phase 0")
+def stats() -> None:
+    """Summarize what's currently in the store. [Phase 0]"""
+    store = DuckDBStore(DB_PATH)
+    rows = store.finding_stat_rows()
+    outcomes = store.scan_outcome_rows()
+    if not rows:
+        console.print("[yellow]No findings in store. Run `fce ingest` first.[/yellow]")
+        store.close()
+        return
+
+    per_source: dict[str, int] = defaultdict(int)
+    vulns: dict[str, set[str]] = defaultdict(set)
+    cves: dict[str, set[str]] = defaultdict(set)
+    sev_buckets: dict[str, int] = defaultdict(int)
+    for r in rows:
+        per_source[r["source"]] += 1
+        if r["vuln_id"] is not None:
+            vulns[r["source"]].add(r["vuln_id"])
+            if r["is_cve"]:
+                cves[r["source"]].add(r["vuln_id"])
+        sev_buckets[_bucket(r["severity_normalized"])] += 1
+
+    by_source = Table(title="Findings by source")
+    for col in ("source", "findings", "distinct vuln IDs", "of which CVE-format"):
+        by_source.add_column(col)
+    for src in sorted(per_source):
+        by_source.add_row(src, str(per_source[src]), str(len(vulns[src])), str(len(cves[src])))
+    console.print(by_source)
+    console.print(
+        "Severity: "
+        + "  ".join(
+            f"{b}={sev_buckets.get(b, 0)}" for b in ("critical", "high", "medium", "low", "info")
+        )
+    )
+
+    # Scan coverage — absence of findings is only "clean" when coverage is trusted.
+    labels = {(o["source"], o["asset_ref"]): o for o in outcomes}
+    cov = Table(title="Scan coverage (zero findings != safe unless trusted)")
+    for col in ("source", "OS", "status", "eosl", "coverage_trusted", "findings"):
+        cov.add_column(col)
+    for o in sorted(outcomes, key=lambda x: (x["asset_ref"], x["source"])):
+        cov.add_row(
+            o["source"],
+            f"{o['os_family']} {o['os_name']}",
+            o["status"],
+            str(o["eosl"]),
+            "[green]yes[/green]" if o["coverage_trustworthy"] else "[red]NO[/red]",
+            str(o["finding_count"]),
+        )
+    console.print(cov)
+
+    # Cross-source overlap per asset (the dedup opportunity) — reproduces the baseline.
+    overlap = Table(title="Cross-source overlap per asset (trivy vs grype)")
+    for col in ("asset", "trivy", "grype", "shared", "trivy-only", "grype-only"):
+        overlap.add_column(col)
+    for asset in assets_scanned_by_both(rows):
+        o = asset_overlap(rows, asset)
+        lbl = labels.get(("grype", asset)) or labels.get(("trivy", asset))
+        name = f"{lbl['os_family']} {lbl['os_name']}" if lbl else asset[:19]
+        overlap.add_row(
+            name,
+            str(o["left"]),
+            str(o["right"]),
+            str(o["shared"]),
+            str(o["left_only"]),
+            str(o["right_only"]),
+        )
+    console.print(overlap)
+
+    comparable, mismatches = one_to_one_agreement(rows)
+    agreement = 100.0 if comparable == 0 else 100.0 * (comparable - len(mismatches)) / comparable
+    console.print(
+        f"[bold]1:1 package-name agreement:[/bold] {comparable - len(mismatches)}/{comparable} "
+        f"groups ({agreement:.1f}%), {len(mismatches)} mismatches."
+    )
+    for key, lpk, rpk in mismatches[:10]:
+        console.print(f"  [red]mismatch[/red] {key}: trivy={lpk} grype={rpk}")
+    console.print(f"Quarantined rows: {store.quarantine_count()}")
+    store.close()
+
+
+def _bucket(score: int) -> str:
+    if score >= 90:
+        return "critical"
+    if score >= 75:
+        return "high"
+    if score >= 50:
+        return "medium"
+    if score >= 25:
+        return "low"
+    return "info"
 
 
 @app.command()

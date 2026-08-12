@@ -172,6 +172,24 @@ class FindingType(str, Enum):
     DETECTION        = "detection"          # OCSF 2004
     SECRET           = "secret"
 
+# ---- Phase 0 additions (justified in docs/normalization-notes.md) -----------
+class SeverityMethod(str, Enum):          # how severity_normalized was derived
+    CVSS            = "cvss"               # CVSS base score x10; source-independent
+    NATIVE_MAP      = "native_map"         # mapped from the scanner's label
+    IMPUTED_DEFAULT = "imputed_default"    # no data (UNKNOWN/missing) -> neutral 50
+
+class FixState(str, Enum):                # NOT_FIXED (no fix) != UNKNOWN (undetermined)
+    FIXED     = "fixed"
+    NOT_FIXED = "not_fixed"
+    WONT_FIX  = "wont_fix"
+    UNKNOWN   = "unknown"
+
+class ScanStatus(str, Enum):              # only SCANNED licenses "absence => clean"
+    SCANNED = "scanned"                   # full coverage; 0 findings => genuinely clean
+    PARTIAL = "partial"                   # ran but coverage limited (e.g. EOSL distro)
+    SKIPPED = "skipped"                   # did not meaningfully scan
+    ERROR   = "error"
+
 class Finding(BaseModel):
     finding_id: str              # uuid5(NAMESPACE, f"{source}:{source_native_id}")
     source: str                  # "trivy" | "grype" | "splunk" | ...
@@ -181,9 +199,12 @@ class Finding(BaseModel):
 
     title: str
     description: str | None
-    severity_native: str | None
+    severity_native: str | None  # retained verbatim per source; never discarded
     severity_normalized: int     # 0-100, see normalize/severity.py
+    severity_method: SeverityMethod  # Phase 0 addition: imputed vs measured severity
 
+    vuln_id: str | None = None   # Phase 0: scanner's primary advisory id (CVE/GHSA/DLA);
+                                 #   the Tier 2 fingerprint keys on this, not cve_ids
     cve_ids: list[str] = []
     cwe_ids: list[str] = []
     cvss_vector: str | None = None
@@ -191,7 +212,8 @@ class Finding(BaseModel):
     package_name: str | None = None      # canonicalized
     package_ecosystem: str | None = None # pypi|npm|deb|rpm|maven|go
     installed_version: str | None = None
-    fixed_version: str | None = None
+    fixed_versions: list[str] = []      # Phase 0: list not scalar (Trivy str vs Grype array)
+    fix_state: FixState | None = None   # Phase 0: no-fix-available != undetermined
 
     repo: str | None = None
     file_path: str | None = None         # normalized, repo-relative
@@ -210,6 +232,23 @@ class Finding(BaseModel):
     first_seen: datetime
     last_seen: datetime
     raw: dict                    # original payload, always retained
+
+# ---- Scan coverage (Phase 0 addition) -----------------------------------
+# Absence of findings is NOT evidence of safety. Gate any "clean" inference on
+# coverage_trustworthy; a source can return zero findings because it skipped the
+# asset (e.g. Trivy on an EOSL distro) rather than because it found nothing.
+class ScanOutcome(BaseModel):
+    source: str
+    asset_ref: str               # image digest / target string (pre-resolution)
+    status: ScanStatus
+    eosl: bool = False
+    os_family: str | None = None
+    os_name: str | None = None
+    reason: str | None = None
+    finding_count: int = 0
+    scanned_at: datetime
+    raw: dict = {}
+    # coverage_trustworthy: True only when status==SCANNED and not eosl
 
 # ---- Downstream entities -------------------------------------------------
 class Asset(BaseModel):
