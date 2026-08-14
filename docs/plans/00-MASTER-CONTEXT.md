@@ -286,7 +286,10 @@ class RemediationAction(BaseModel):
 
 class MergeDecision(BaseModel):
     decision_id: str
-    tier: Literal["exact", "fingerprint", "semantic", "manual"]
+    # Phase 1 addition: "identity" = asset entity resolution (the resolver emits the
+    # same audit record for asset merges and refusals). The rest are finding->issue
+    # dedup tiers.
+    tier: Literal["identity", "exact", "fingerprint", "semantic", "manual"]
     left_id: str
     right_id: str
     merged: bool

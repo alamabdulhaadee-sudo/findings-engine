@@ -14,7 +14,19 @@ import pandera.errors as pa_errors
 import pandera.polars as pa
 import polars as pl
 
-from fce.models import Finding, IdentityClaimKind, ScanOutcome
+from fce.models import (
+    Asset,
+    Finding,
+    FindingType,
+    FixState,
+    IdentityClaim,
+    IdentityClaimKind,
+    Issue,
+    MergeDecision,
+    ProvenanceClaim,
+    ScanOutcome,
+    SeverityMethod,
+)
 
 _FINDING_COLUMNS = [
     "finding_id",
@@ -99,17 +111,34 @@ class DuckDBStore:
             CREATE TABLE IF NOT EXISTS quarantine (
                 source VARCHAR, reason VARCHAR, raw JSON, quarantined_at TIMESTAMP
             );
-            -- populated in later phases; created now so the schema is stable
+            -- Phase 1 populates assets / finding_assets / merge_decisions; issues in
+            -- Part B. finding_assets is the resolver's finding_id -> asset_id map that
+            -- Tier 2 fingerprints key on.
             CREATE TABLE IF NOT EXISTS assets (asset_id VARCHAR PRIMARY KEY, doc JSON);
+            CREATE TABLE IF NOT EXISTS finding_assets (
+                finding_id VARCHAR PRIMARY KEY, asset_id VARCHAR
+            );
             CREATE TABLE IF NOT EXISTS issues (issue_id VARCHAR PRIMARY KEY, doc JSON);
             CREATE TABLE IF NOT EXISTS remediation_actions (
                 action_id VARCHAR PRIMARY KEY, doc JSON
             );
-            CREATE TABLE IF NOT EXISTS merge_decisions (decision_id VARCHAR PRIMARY KEY, doc JSON);
+            -- tier/merged are lifted out of the doc so a re-resolve can wipe only its
+            -- own ('identity') decisions and reports can filter without parsing JSON.
+            CREATE TABLE IF NOT EXISTS merge_decisions (
+                decision_id VARCHAR PRIMARY KEY, tier VARCHAR, merged BOOLEAN, doc JSON
+            );
             CREATE TABLE IF NOT EXISTS intel_epss (cve_id VARCHAR PRIMARY KEY, doc JSON);
             CREATE TABLE IF NOT EXISTS intel_kev (cve_id VARCHAR PRIMARY KEY, doc JSON);
             """
         )
+        # Migrate a Phase-0 merge_decisions table (doc-only) to carry tier/merged.
+        # ALTER appends columns at the END, so afterwards the order is
+        # (decision_id, doc, tier, merged) — every INSERT into this table MUST name
+        # its columns, never rely on position (see _insert_decisions).
+        for column, decl in (("tier", "VARCHAR"), ("merged", "BOOLEAN")):
+            self.conn.execute(
+                f"ALTER TABLE merge_decisions ADD COLUMN IF NOT EXISTS {column} {decl}"
+            )
 
     # ----- writes ------------------------------------------------------------
 
@@ -196,6 +225,144 @@ class DuckDBStore:
             "SELECT source, asset_ref, status, eosl, coverage_trustworthy, "
             "os_family, os_name, finding_count, reason FROM scan_outcomes"
         )
+
+    def read_findings(self) -> list[Finding]:
+        """Rehydrate stored findings into ``Finding`` objects for resolve/dedupe.
+
+        Reconstructs from the persisted columns: identity claims, timestamps, and
+        the vulnerability fields the Tier 2 fingerprint needs are all present.
+        Non-persisted optional fields (SAST/secret repo/file/snippet, control_id)
+        default to None — those finding types do not exist until Phase 3, which
+        adds their columns alongside their connectors.
+        """
+        rows = self.rows(
+            "SELECT finding_id, source, source_native_id, finding_type, ocsf_class_uid, "
+            "title, vuln_id, cve_ids, cwe_ids, severity_native, severity_normalized, "
+            "severity_method, package_name, package_ecosystem, installed_version, "
+            "fixed_versions, fix_state, identity_claims, provenance_claims, "
+            "first_seen, last_seen, raw FROM findings"
+        )
+        return [self._finding_from_row(r) for r in rows]
+
+    @staticmethod
+    def _finding_from_row(r: dict[str, Any]) -> Finding:
+        def _jl(value: Any) -> Any:
+            return json.loads(value) if value else []
+
+        return Finding(
+            finding_id=r["finding_id"],
+            source=r["source"],
+            source_native_id=r["source_native_id"],
+            ocsf_class_uid=r["ocsf_class_uid"],
+            finding_type=FindingType(r["finding_type"]),
+            title=r["title"],
+            vuln_id=r["vuln_id"],
+            cve_ids=_jl(r["cve_ids"]),
+            cwe_ids=_jl(r["cwe_ids"]),
+            severity_native=r["severity_native"],
+            severity_normalized=r["severity_normalized"],
+            severity_method=SeverityMethod(r["severity_method"]),
+            package_name=r["package_name"],
+            package_ecosystem=r["package_ecosystem"],
+            installed_version=r["installed_version"],
+            fixed_versions=_jl(r["fixed_versions"]),
+            fix_state=FixState(r["fix_state"]) if r["fix_state"] else None,
+            identity_claims=[IdentityClaim.model_validate(c) for c in _jl(r["identity_claims"])],
+            provenance_claims=[
+                ProvenanceClaim.model_validate(c) for c in _jl(r["provenance_claims"])
+            ],
+            first_seen=r["first_seen"],
+            last_seen=r["last_seen"],
+            raw=json.loads(r["raw"]) if r["raw"] else {},
+        )
+
+    # ----- resolution persistence (Phase 1) ----------------------------------
+
+    def replace_resolution(
+        self,
+        assets: list[Asset],
+        finding_to_asset: dict[str, str],
+        decisions: list[MergeDecision],
+    ) -> None:
+        """Persist a fresh resolution, replacing any prior one.
+
+        Re-resolution invalidates everything downstream (asset_ids may change), so
+        this clears assets, the finding->asset map, issues, and every merge
+        decision before writing the new asset graph and its identity decisions.
+        """
+        self.conn.execute("DELETE FROM issues")
+        self.conn.execute("DELETE FROM merge_decisions")
+        self.conn.execute("DELETE FROM finding_assets")
+        self.conn.execute("DELETE FROM assets")
+        if assets:
+            self.conn.executemany(
+                "INSERT INTO assets (asset_id, doc) VALUES (?, ?)",
+                [(a.asset_id, json.dumps(a.model_dump(mode="json"))) for a in assets],
+            )
+        if finding_to_asset:
+            self.conn.executemany(
+                "INSERT INTO finding_assets (finding_id, asset_id) VALUES (?, ?)",
+                list(finding_to_asset.items()),
+            )
+        self._insert_decisions(decisions)
+
+    def _insert_decisions(self, decisions: list[MergeDecision]) -> None:
+        if not decisions:
+            return
+        # Named columns, NOT positional: a Phase-0 merge_decisions table migrated via
+        # ALTER ADD COLUMN has (decision_id, doc, tier, merged) order, and a positional
+        # INSERT would send "identity" into the JSON `doc` column and crash.
+        self.conn.executemany(
+            "INSERT INTO merge_decisions (decision_id, tier, merged, doc) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (decision_id) DO NOTHING",
+            [
+                (d.decision_id, d.tier, d.merged, json.dumps(d.model_dump(mode="json")))
+                for d in decisions
+            ],
+        )
+
+    def finding_asset_map(self) -> dict[str, str]:
+        return {r["finding_id"]: r["asset_id"] for r in self.rows("SELECT * FROM finding_assets")}
+
+    def count_assets(self) -> int:
+        return self._scalar_int("SELECT count(*) FROM assets")
+
+    def asset_labels(self) -> dict[str, str]:
+        """asset_id -> human label (OS name from scan coverage, else short digest)."""
+        outcomes = {
+            o["asset_ref"]: o
+            for o in self.rows("SELECT asset_ref, os_family, os_name FROM scan_outcomes")
+        }
+        labels: dict[str, str] = {}
+        for a in self.rows("SELECT asset_id, doc FROM assets"):
+            doc = json.loads(a["doc"])
+            digest = doc["primary_identifier"]
+            o = outcomes.get(digest)
+            labels[a["asset_id"]] = (
+                f"{o['os_family']} {o['os_name']}" if o and o["os_family"] else digest[:19]
+            )
+        return labels
+
+    # ----- dedup persistence (Phase 1 Part B) --------------------------------
+
+    def replace_dedup(self, issues: list[Issue], decisions: list[MergeDecision]) -> None:
+        """Persist issues + their merge decisions, replacing any prior dedup pass.
+        Keeps resolution ('identity') decisions; clears the dedup tiers."""
+        self.conn.execute("DELETE FROM issues")
+        self.conn.execute("DELETE FROM merge_decisions WHERE tier <> 'identity'")
+        if issues:
+            self.conn.executemany(
+                "INSERT INTO issues (issue_id, doc) VALUES (?, ?)",
+                [(i.issue_id, json.dumps(i.model_dump(mode="json"))) for i in issues],
+            )
+        self._insert_decisions(decisions)
+
+    def read_issue(self, issue_id: str) -> Issue | None:
+        row = self.conn.execute("SELECT doc FROM issues WHERE issue_id = ?", [issue_id]).fetchone()
+        return Issue.model_validate_json(row[0]) if row else None
+
+    def count_issues(self) -> int:
+        return self._scalar_int("SELECT count(*) FROM issues")
 
     # ----- internals ---------------------------------------------------------
 

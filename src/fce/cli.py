@@ -173,7 +173,27 @@ def _bucket(score: int) -> str:
 @app.command()
 def resolve(report: bool = typer.Option(False, "--report")) -> None:
     """Resolve findings to canonical assets. [Phase 1]"""
-    raise NotImplementedError("Phase 1")
+    from fce.resolve import render_resolution_report, resolve_assets
+
+    store = DuckDBStore(DB_PATH)
+    findings = store.read_findings()
+    if not findings:
+        console.print("[yellow]No findings in store. Run `fce ingest` first.[/yellow]")
+        store.close()
+        raise typer.Exit(1)
+
+    result = resolve_assets(findings)
+    store.replace_resolution(result.assets, result.finding_to_asset, result.decisions)
+    render_resolution_report(result, findings, console, full=report)
+    store.close()
+
+
+def _parse_tiers(tier: str) -> set[int]:
+    if tier.strip().lower() == "all":
+        return {1, 2}
+    tiers = {int(t) for t in tier.split(",") if t.strip().isdigit()}
+    tiers.add(1)  # Tier 1 (exact) always runs
+    return tiers
 
 
 @app.command()
@@ -182,7 +202,56 @@ def dedupe(
     explain: str | None = typer.Option(None, "--explain"),
 ) -> None:
     """Collapse findings into issues. [Phase 1, extended in Phase 4]"""
-    raise NotImplementedError("Phase 1")
+    from fce.dedupe import render_dedup_report, run_dedup
+
+    store = DuckDBStore(DB_PATH)
+
+    if explain:
+        _explain_issue(store, explain)
+        store.close()
+        return
+
+    findings = store.read_findings()
+    finding_to_asset = store.finding_asset_map()
+    if not findings:
+        console.print("[yellow]No findings in store. Run `fce ingest` first.[/yellow]")
+        store.close()
+        raise typer.Exit(1)
+    if not finding_to_asset:
+        console.print("[yellow]No asset graph. Run `fce resolve` before `fce dedupe`.[/yellow]")
+        store.close()
+        raise typer.Exit(1)
+
+    result = run_dedup(findings, finding_to_asset, tiers=_parse_tiers(tier))
+    store.replace_dedup(result.issues, result.decisions)
+    render_dedup_report(result, store.asset_labels(), console)
+    console.print(f"[green]{store.count_issues()} issues persisted.[/green]")
+    store.close()
+
+
+def _explain_issue(store: DuckDBStore, issue_id: str) -> None:
+    """Print the merge evidence trail for one issue — 'why did these merge?'."""
+    issue = store.read_issue(issue_id)
+    if issue is None:
+        console.print(f"[red]No issue '{issue_id}'.[/red] Run `fce dedupe` first, or check the id.")
+        raise typer.Exit(1)
+    console.print(f"[bold]{issue.issue_id}[/bold]  ({issue.finding_type.value})")
+    console.print(f"  title:        {issue.canonical_title}")
+    console.print(f"  asset:        {issue.asset_id}")
+    console.print(f"  fingerprint:  {issue.fingerprint}")
+    console.print(
+        f"  sources:      {', '.join(issue.contributing_sources)} "
+        f"(corroboration {issue.corroboration_count})"
+    )
+    console.print(f"  members:      {len(issue.member_finding_ids)} finding(s)")
+    for fid in issue.member_finding_ids:
+        console.print(f"    - {fid}")
+    if not issue.merge_decisions:
+        console.print("  [dim]singleton issue — no fingerprint merge occurred.[/dim]")
+    for d in issue.merge_decisions:
+        console.print(f"  merge decision [{d.tier}] confidence={d.confidence}:")
+        for key, value in d.evidence.items():
+            console.print(f"    {key}: {value}")
 
 
 @app.command()

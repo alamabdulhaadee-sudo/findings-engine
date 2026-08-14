@@ -169,6 +169,11 @@ package_manifest, ...) · `Finding` · `Asset` · `Issue` · `RemediationAction`
   vulnerabilities" counts — counting CVE-pattern only undercounts (Trivy
   221 → 216, Grype 264 → 253 on python:3.8-slim).
 
+**Phase 1 addition to §5** (decision record in `docs/STATE.md`): `MergeDecision.tier`
+gains **`"identity"`** for asset-resolution merges/refusals (§5 was dedup-only:
+`exact|fingerprint|semantic|manual`). The resolver emits the same audit record for
+asset merges as dedup does for issues. `MASTER-CONTEXT §5` reflects this.
+
 Invariants that must hold and should be covered by tests:
 
 - `finding_id = uuid5(NAMESPACE_URL, f"{source}:{source_native_id}")` — ingestion
@@ -203,6 +208,13 @@ anything in `resolve/`, `dedupe/`, or `correlate/`.
 **After any change to correlation or scoring logic, re-run `fce evaluate`** and
 report the metric delta. If precision drops below 0.93, stop and tell me — do not
 compensate by raising thresholds.
+
+**Verify acceptance criteria against the real `data/fce.duckdb` via the actual
+CLI — never a scratch or in-memory DB.** Scratch/`:memory:` DBs are for tests
+only. A fresh DB is built by `CREATE TABLE` with clean column order, so it cannot
+exercise the `ALTER ADD COLUMN` upgrade-in-place path a real user takes — that is
+exactly where a Phase-1 store bug hid (see `docs/DESIGN.md` running notes). Run the
+default-DB path end to end, and always state which DB a reported number came from.
 
 **Update `docs/STATE.md` at the end of every session** with new numbers,
 completed work, and open problems.

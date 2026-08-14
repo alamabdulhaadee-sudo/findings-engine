@@ -13,7 +13,11 @@ class MergeDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision_id: str
-    tier: Literal["exact", "fingerprint", "semantic", "manual"]
+    # "identity" = asset entity resolution (Phase 1); the others are finding->issue
+    # dedup tiers. "identity" extends MASTER-CONTEXT §5's dedup-only list because the
+    # resolver emits the same audit record for asset merges (and refusals); recorded
+    # as a deviation in docs/STATE.md and CLAUDE.md.
+    tier: Literal["identity", "exact", "fingerprint", "semantic", "manual"]
     left_id: str
     right_id: str
     merged: bool
