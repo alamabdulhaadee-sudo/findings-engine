@@ -143,6 +143,95 @@ def test_replace_resolution_survives_phase0_schema_migration(tmp_path: Path) -> 
     store.close()
 
 
+def _sast_finding(native: str, source: str = "semgrep") -> Finding:
+    claim = IdentityClaim(
+        kind=IdentityClaimKind.REPO_URL,
+        value="https://github.com/example/app",
+        strength=ClaimStrength.STRONG,
+        observed_at=_TS,
+        source=source,
+    )
+    return Finding(
+        finding_id=compute_finding_id(source, native),
+        source=source,
+        source_native_id=native,
+        ocsf_class_uid=2002,
+        finding_type=FindingType.SAST,
+        title="SQL injection",
+        description="user input flows into a raw SQL string",
+        severity_normalized=75,
+        severity_method=SeverityMethod.NATIVE_MAP,
+        cwe_ids=["CWE-89"],
+        repo="https://github.com/example/app",
+        file_path="app/app.py",
+        line_start=26,
+        line_end=28,
+        snippet_hash="deadbeef",
+        rule_id="python.sqlalchemy.security.sqli",
+        control_id="AVD-AWS-0099",
+        resource="aws_security_group.default",
+        mitre_techniques=["T1190"],
+        identity_claims=[claim],
+        first_seen=_TS,
+        last_seen=_TS,
+        raw={"x": 1},
+    )
+
+
+def test_sast_fields_survive_phase2_schema_migration(tmp_path: Path) -> None:
+    """Regression for the Phase-3 findings migration: a findings table created in
+    the Phase-0/1/2 shape (no SAST/misconfig columns) must gain them via ALTER ADD
+    COLUMN on the real default DB, and read_findings() must rehydrate them. Without
+    the columns every SAST/misconfig finding round-trips with snippet_hash/
+    control_id/resource=None and silently routes to the unfingerprintable bucket —
+    the same class of bug as the merge_decisions column-order crash, on the path a
+    real user takes (upgrade-in-place, not a fresh CREATE)."""
+    db = tmp_path / "legacy.duckdb"
+    con = duckdb.connect(str(db))
+    con.execute(
+        """
+        CREATE TABLE findings (
+            finding_id VARCHAR PRIMARY KEY,
+            source VARCHAR, source_native_id VARCHAR,
+            finding_type VARCHAR, ocsf_class_uid INTEGER, title VARCHAR,
+            vuln_id VARCHAR, is_cve BOOLEAN, cve_ids JSON, cwe_ids JSON,
+            severity_native VARCHAR, severity_normalized INTEGER, severity_method VARCHAR,
+            package_name VARCHAR, package_ecosystem VARCHAR, installed_version VARCHAR,
+            fixed_versions JSON, fix_state VARCHAR, asset_ref VARCHAR,
+            identity_claims JSON, provenance_claims JSON,
+            first_seen TIMESTAMP, last_seen TIMESTAMP, raw JSON
+        )
+        """
+    )
+    con.close()
+
+    store = DuckDBStore(db)  # _init_schema ALTERs the Phase-3 columns onto the end
+    cols = [
+        r[0]
+        for r in store.conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name='findings' ORDER BY ordinal_position"
+        ).fetchall()
+    ]
+    for expected in ("snippet_hash", "control_id", "resource", "description", "file_path"):
+        assert expected in cols, f"{expected} must be migrated onto the legacy findings table"
+    assert cols[-1] == "resource", "Phase-3 columns ALTER onto the END (hostile order)"
+
+    inserted, _, quarantined = store.upsert_findings([_sast_finding("s1")])
+    assert (inserted, quarantined) == (1, 0)
+
+    (loaded,) = store.read_findings()
+    assert loaded.finding_type is FindingType.SAST
+    assert loaded.snippet_hash == "deadbeef"
+    assert loaded.control_id == "AVD-AWS-0099"
+    assert loaded.resource == "aws_security_group.default"
+    assert loaded.file_path == "app/app.py"
+    assert loaded.description == "user input flows into a raw SQL string"
+    assert loaded.mitre_techniques == ["T1190"]
+    assert loaded.cwe_ids == ["CWE-89"]
+    store.close()
+
+
 def test_full_resolve_then_dedupe_roundtrip_persists_corroborated_issue(tmp_path: Path) -> None:
     store = DuckDBStore(tmp_path / "fce.duckdb")
     store.upsert_findings([_finding("t", source="trivy"), _finding("g", source="grype")])

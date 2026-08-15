@@ -72,7 +72,12 @@ class Finding(BaseModel):
     rule_id: str | None = None
     rule_family: str | None = None
     mitre_techniques: list[str] = Field(default_factory=list)
-    control_id: str | None = None  # canonicalized via controls_map.yaml
+    control_id: str | None = None  # canonicalized via controls_map.yaml (Phase 3)
+    # Phase 3: the misconfigured resource address (e.g. Terraform "aws_security_group.
+    # default"). Part of the misconfiguration fingerprint alongside control_id +
+    # file_path — keying on control_id alone collapses distinct resources that fail
+    # the same check into one issue (a false merge; P5).
+    resource: str | None = None
 
     identity_claims: list[IdentityClaim] = Field(default_factory=list)
     provenance_claims: list[ProvenanceClaim] = Field(default_factory=list)

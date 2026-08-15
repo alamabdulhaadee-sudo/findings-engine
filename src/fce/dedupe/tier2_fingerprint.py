@@ -10,12 +10,14 @@ Design notes worth defending:
 - **Vulnerability excludes version.** Trivy says ``1.1.1f-1ubuntu2.19``, Grype
   ``1.1.1f``; including version guarantees a missed merge. The key is
   ``(asset, vuln_id, ecosystem, package)`` — reuses ``normalize.vuln_fingerprint``.
-- **SAST/secret are repo-scoped** and key on ``snippet_hash``, not line number, so
-  a finding survives edits above it.
+- **SAST/secret are repo-scoped** and key on ``snippet_hash`` (the bracket-balanced
+  logical statement, not the line number), so a finding survives edits above it.
+- **Misconfigurations key on ``(asset, control_id, file, resource)``** — control
+  alone over-collapses distinct resources failing one check.
 - **Detections are time-bucketed** so one alert firing 60x in an hour is one issue.
 
-Only VULNERABILITY is exercised by real data today; the others are specified here
-so the shape is correct when their connectors arrive (Phase 3).
+Phase 3 exercises VULNERABILITY, SAST and MISCONFIGURATION on real data; DETECTION
+and SECRET are specified here so the shape is correct when their connectors arrive.
 """
 
 from __future__ import annotations
@@ -43,7 +45,13 @@ def fingerprint(f: Finding, asset_id: str) -> str | None:
         case FindingType.MISCONFIGURATION:
             if not f.control_id:
                 return None
-            return "misc:" + _sha(asset_id, f.control_id)
+            # Key includes file + resource, NOT control alone: two distinct security
+            # groups failing one check (same control_id) are two problems with two
+            # fixes, not one. Keying on (asset, control) collapsed ~20 real terragoat
+            # resources into one issue — a false merge (P5). control_id is already a
+            # cross-tool canonical (curated key or AVD id), so tfsec and trivy-iac
+            # still converge on the SAME (control, file, resource) and corroborate.
+            return "misc:" + _sha(asset_id, f.control_id, f.file_path, f.resource)
         case FindingType.SAST:
             if not (f.repo and f.file_path and f.snippet_hash):
                 return None

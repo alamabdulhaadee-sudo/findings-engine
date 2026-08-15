@@ -28,6 +28,23 @@ from fce.models import (
     SeverityMethod,
 )
 
+# Phase-3 additions, in ALTER order (also the tail of a fresh CREATE). Kept as a
+# named list so the migration loop and the fresh-schema DDL cannot drift apart.
+_FINDING_PHASE3_COLUMNS: list[tuple[str, str]] = [
+    ("description", "VARCHAR"),
+    ("cvss_vector", "VARCHAR"),
+    ("repo", "VARCHAR"),
+    ("file_path", "VARCHAR"),
+    ("line_start", "INTEGER"),
+    ("line_end", "INTEGER"),
+    ("snippet_hash", "VARCHAR"),
+    ("rule_id", "VARCHAR"),
+    ("rule_family", "VARCHAR"),
+    ("mitre_techniques", "JSON"),
+    ("control_id", "VARCHAR"),
+    ("resource", "VARCHAR"),
+]
+
 _FINDING_COLUMNS = [
     "finding_id",
     "source",
@@ -53,6 +70,7 @@ _FINDING_COLUMNS = [
     "first_seen",
     "last_seen",
     "raw",
+    *(name for name, _ in _FINDING_PHASE3_COLUMNS),
 ]
 
 # Ingest-boundary schema. Findings are already pydantic-validated, so this is a
@@ -100,7 +118,15 @@ class DuckDBStore:
                 package_name VARCHAR, package_ecosystem VARCHAR, installed_version VARCHAR,
                 fixed_versions JSON, fix_state VARCHAR, asset_ref VARCHAR,
                 identity_claims JSON, provenance_claims JSON,
-                first_seen TIMESTAMP, last_seen TIMESTAMP, raw JSON
+                first_seen TIMESTAMP, last_seen TIMESTAMP, raw JSON,
+                -- Phase 3: SAST/misconfig/detection columns. Nullable — vuln findings
+                -- leave them empty. read_findings() rehydrates them so the SAST and
+                -- misconfiguration fingerprint branches key on real values instead of
+                -- silently routing every non-vuln finding to the unfingerprintable bucket.
+                description VARCHAR, cvss_vector VARCHAR,
+                repo VARCHAR, file_path VARCHAR, line_start INTEGER, line_end INTEGER,
+                snippet_hash VARCHAR, rule_id VARCHAR, rule_family VARCHAR,
+                mitre_techniques JSON, control_id VARCHAR, resource VARCHAR
             );
             CREATE TABLE IF NOT EXISTS scan_outcomes (
                 source VARCHAR, asset_ref VARCHAR, status VARCHAR, eosl BOOLEAN,
@@ -139,6 +165,12 @@ class DuckDBStore:
             self.conn.execute(
                 f"ALTER TABLE merge_decisions ADD COLUMN IF NOT EXISTS {column} {decl}"
             )
+        # Phase 3: migrate a Phase-0/1/2 findings table in place. ALTER appends at
+        # the END, so the upgraded column order differs from a fresh CREATE — the
+        # findings INSERT already names its columns (upsert_findings), so this is
+        # safe. This is the real default-DB path a user hits; test_store covers it.
+        for column, decl in _FINDING_PHASE3_COLUMNS:
+            self.conn.execute(f"ALTER TABLE findings ADD COLUMN IF NOT EXISTS {column} {decl}")
 
     # ----- writes ------------------------------------------------------------
 
@@ -229,18 +261,21 @@ class DuckDBStore:
     def read_findings(self) -> list[Finding]:
         """Rehydrate stored findings into ``Finding`` objects for resolve/dedupe.
 
-        Reconstructs from the persisted columns: identity claims, timestamps, and
-        the vulnerability fields the Tier 2 fingerprint needs are all present.
-        Non-persisted optional fields (SAST/secret repo/file/snippet, control_id)
-        default to None — those finding types do not exist until Phase 3, which
-        adds their columns alongside their connectors.
+        Reconstructs every persisted column: identity claims, timestamps, the
+        vulnerability fields the Tier 2 vuln fingerprint needs, AND (Phase 3) the
+        SAST/misconfig/detection fields — ``repo``/``file_path``/``snippet_hash``/
+        ``rule_id``/``rule_family``/``mitre_techniques``/``control_id``/``resource``
+        — so those fingerprint branches key on real values instead of routing every
+        non-vuln finding to the unfingerprintable bucket.
         """
         rows = self.rows(
             "SELECT finding_id, source, source_native_id, finding_type, ocsf_class_uid, "
-            "title, vuln_id, cve_ids, cwe_ids, severity_native, severity_normalized, "
-            "severity_method, package_name, package_ecosystem, installed_version, "
-            "fixed_versions, fix_state, identity_claims, provenance_claims, "
-            "first_seen, last_seen, raw FROM findings"
+            "title, description, vuln_id, cve_ids, cwe_ids, cvss_vector, severity_native, "
+            "severity_normalized, severity_method, package_name, package_ecosystem, "
+            "installed_version, fixed_versions, fix_state, repo, file_path, line_start, "
+            "line_end, snippet_hash, rule_id, rule_family, mitre_techniques, control_id, "
+            "resource, identity_claims, provenance_claims, first_seen, last_seen, raw "
+            "FROM findings"
         )
         return [self._finding_from_row(r) for r in rows]
 
@@ -256,9 +291,11 @@ class DuckDBStore:
             ocsf_class_uid=r["ocsf_class_uid"],
             finding_type=FindingType(r["finding_type"]),
             title=r["title"],
+            description=r["description"],
             vuln_id=r["vuln_id"],
             cve_ids=_jl(r["cve_ids"]),
             cwe_ids=_jl(r["cwe_ids"]),
+            cvss_vector=r["cvss_vector"],
             severity_native=r["severity_native"],
             severity_normalized=r["severity_normalized"],
             severity_method=SeverityMethod(r["severity_method"]),
@@ -267,6 +304,16 @@ class DuckDBStore:
             installed_version=r["installed_version"],
             fixed_versions=_jl(r["fixed_versions"]),
             fix_state=FixState(r["fix_state"]) if r["fix_state"] else None,
+            repo=r["repo"],
+            file_path=r["file_path"],
+            line_start=r["line_start"],
+            line_end=r["line_end"],
+            snippet_hash=r["snippet_hash"],
+            rule_id=r["rule_id"],
+            rule_family=r["rule_family"],
+            mitre_techniques=_jl(r["mitre_techniques"]),
+            control_id=r["control_id"],
+            resource=r["resource"],
             identity_claims=[IdentityClaim.model_validate(c) for c in _jl(r["identity_claims"])],
             provenance_claims=[
                 ProvenanceClaim.model_validate(c) for c in _jl(r["provenance_claims"])
@@ -439,4 +486,17 @@ class DuckDBStore:
             f.first_seen,
             f.last_seen,
             json.dumps(doc["raw"]),
+            # Phase 3 tail — order matches _FINDING_PHASE3_COLUMNS.
+            f.description,
+            f.cvss_vector,
+            f.repo,
+            f.file_path,
+            f.line_start,
+            f.line_end,
+            f.snippet_hash,
+            f.rule_id,
+            f.rule_family,
+            json.dumps(f.mitre_techniques),
+            f.control_id,
+            f.resource,
         ]
