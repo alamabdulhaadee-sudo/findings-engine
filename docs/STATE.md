@@ -4,7 +4,7 @@
 > This is the file every new session reads first. Its only value is being
 > trustworthy — do not mark things done optimistically.
 
-**Last updated:** 2026-08-12
+**Last updated:** 2026-08-14
 
 ## Completed
 
@@ -70,6 +70,29 @@ the data until **Phase 3** (Splunk/Sentinel) brings them. Consequently the
 `tests/test_resolve.py`. Every such code path is marked `synthetic-only until
 Phase 3`.
 
+- **Phase 2 — Synthetic Data & Evaluation Harness. GATE PASSED (a real confusion
+  matrix prints, reproducibly, from a seeded run).** Verified via the real CLI on
+  the default `data/fce.duckdb` (5219 real findings used as templates AND kept in
+  the corpus).
+  - **Generator** (`src/fce/synth/generator.py`): seeded (`random.Random(seed)`,
+    fixed base timestamp — no `datetime.now()`), emits a `GroundTruth`
+    (duplicate/hard-negative/asset-truth/root-cause labels). `fce synth --assets
+    500 --findings 20000 --seed 42` writes `data/synthetic/{findings,labels}.json`
+    **byte-identically** across runs. Mutation list M1–M10 + hard-negative
+    catalogue HN1–HN7 documented in `docs/plans/optimized-imagining-platypus.md`.
+    The advisory-alias rate is an **input grounded in Phase-0 data** (`P_PYPI_ALIAS
+    = 11/203 ≈ 0.054`), **not tuned** to a recall target.
+  - **Harness/metrics/taxonomy** (`src/fce/evaluate/`): pairwise P/R/F1 per tier +
+    overall (per-tier by re-running at `tiers={1}` vs `{1,2}`), B-cubed for issues
+    and assets, asset false-merge/false-split, failure taxonomy with ≥3 concrete
+    examples/category, `fce evaluate` writes `docs/METRICS.md`.
+  - **Anti-circularity:** pairwise metrics are scored only over the labeled universe;
+    real dupe-truth is never derived from the fingerprint key.
+  - **Calibration artifact:** `tests/test_synth.py::test_synthetic_alias_mutations_are_no_easier_than_real_pairs`
+    asserts synthetic advisory-alias dupes are missed at Tier 1+2 at least as often
+    as the real 11 (both 0 recall) — the visible answer to "is the generator too
+    easy?".
+
 ## Current numbers
 
 _Measured on 4 baseline images (python:3.8-slim + node:14 (debian 10.13) +
@@ -89,9 +112,35 @@ debian 12.7/13.1 + ubuntu:18.04), via `fce ingest` → `resolve` → `dedupe`._
 | Idempotent re-ingest / re-resolve | ✅ |
 | Real labeled GHSA/CVE pairs | 11 (still xfail; Phase 4 closes) |
 | Remediation actions / scoring | — (Phase 5 / Phase 6) |
-| Dedup precision / recall / F1 | — (Phase 2 harness) |
-| Tests | **79 passing + 11 xfailed** (incl. 3 store tests on a real DuckDB connection, one a regression for the column-order bug); ruff + ruff-format + mypy(strict) clean |
-| Real-CLI verification | `fce resolve --report`, `fce dedupe --tier 1,2`, `fce dedupe --explain` all run clean against the **default `data/fce.duckdb`** (the migrated Phase-0 schema) |
+| **Dedup precision / recall / F1 (Tier 1+2)** | **precision 1.000 · recall 0.930 · F1 0.964** (Phase 2, labeled synthetic + 11 real) |
+| Tests | **~108 passing + 11 xfailed** (adds `test_synth.py` + `test_evaluate.py`, incl. the named calibration test); ruff + ruff-format + mypy(strict) clean |
+| Real-CLI verification | `fce resolve --report`, `fce dedupe --tier 1,2`, `fce dedupe --explain`, `fce synth`, `fce evaluate` all run clean against the **default `data/fce.duckdb`** |
+
+### Phase 2 metrics (seeded, `--seed 42`; corpus = 5219 real + 20488 synthetic)
+
+_Reproducible from `fce synth --assets 500 --findings 20000 --seed 42` →
+`fce evaluate`; full report in `docs/METRICS.md`._
+
+| Metric | Value |
+|---|---|
+| Pairwise dedup (Tier 1+2) | TP 3256 · FP **0** · FN 244 → **P 1.000 / R 0.930 / F1 0.964** |
+| Recall decomposition | catchable dupes **1.000** (3256); advisory-alias/no-advisory **0.000** (244) — the deliberate Phase-4 gap |
+| B-cubed issues | P 0.994 · R 0.988 · F1 0.991 |
+| B-cubed assets | P 1.000 · R 1.000 · F1 1.000 |
+| Asset resolution | apparent 1371 → resolved 704 (truth 704); **0** false-merge, **0** false-split clusters |
+| Asset hard negatives (HN5 time-window, HN6 pollution) | **0/80** wrongly merged |
+| Positive controls (HN7 corroborated weak merge) | **40/40** correctly merged |
+| Failure taxonomy | advisory_scheme_divergence 171 · unfingerprintable 66 · cve_ghsa_alias 7 · **false merges 0** |
+| Hard-negative share of labeled dedup pairs | **30%** (≥15% required) |
+| Reproducibility | `synth` byte-identical across runs; `evaluate` metrics identical |
+
+**Recall is 0.930, above the brief's 0.55–0.75 estimate — this is a reported
+finding, not tuning.** The advisory-alias rate is grounded in Phase-0 data
+(`P_PYPI_ALIAS = 11/203`); the real corpus is deb-heavy so most misses are
+`CVE↔DLA/DSA` (M9) and vendor-native-only ids (M10), with `CVE↔GHSA` confined to
+the small npm/pypi slice. If the corpus composition changes, recall moves — that
+is the point. Precision is 1.000: deterministic Tier 2 produced **no** false merges
+on 1500 dedup hard negatives (the brief's 0.97–0.99 assumes a few; ours had none).
 
 **Note on the 1.45:1 aggregate:** it is below the ~1.8–2.2:1 headline, and that is
 **data composition, not broken canonicalization** (package agreement is 226/226).
@@ -102,15 +151,44 @@ nothing there can merge). Do **not** tune thresholds to chase the number.
 
 ## In progress
 
-Nothing open. **Next: Phase 2 — Synthetic Data & Eval Harness** (`/phase-2`), the
-**credibility gate** (confusion matrix must print). Phase 2 is also what finally
-puts *labeled* numbers on the dedup precision/recall that Phase 1 can only assert
-structurally.
+Nothing open. **Next: Phase 3 — Source Expansion** (`/phase-3`): Semgrep, Bandit,
+tfsec, Trivy-IaC, Security Hub, Splunk, Sentinel + control-ID canonicalization. Two
+things Phase 3 must carry from here: (1) add the SAST/misconfig store columns so
+their dedup can be measured (Phase 2 metrics are **vuln-only by design**); (2) the
+resolver's contradiction/weak/pollution paths are now exercised on *synthetic* host
+findings through the harness, but still not on *real* data — Phase 3's host/IP
+sources are the first real exercise.
 
 ## Open problems
 
+- **Phase 2 eval runs the pipeline in-memory; scoped, and proven equivalent.** The
+  harness calls `resolve_assets`/`run_dedup` on in-memory `Finding`s and never
+  persists, so it **skips** three things `fce dedupe` on the real DB does: (a) the
+  `upsert_findings` pandera boundary/quarantine check, (b) `read_findings` JSON→
+  `Finding` rehydration, and (c) the `replace_resolution`/`replace_dedup`/
+  `_insert_decisions` persistence path — the exact code (merge_decisions
+  `ALTER ADD COLUMN` order) the Phase-1 incident hid in. **Can any reported metric
+  differ? No.** Every field the Phase-2 metrics consume — the vuln fingerprint tuple
+  `(asset_id, vuln_id, ecosystem, package_canonical)`, identity claims, `last_seen`,
+  `source`, `finding_type` — is losslessly persisted and rehydrated; the only fields
+  the store drops (`description`→`canonical_title`, and the SAST/secret columns) are
+  **not inputs to any Phase-2 metric**. (`last_seen` loses tzinfo on round-trip but
+  uniformly, so timedelta windowing is unchanged.) This is now enforced by
+  `tests/test_evaluate.py::test_in_memory_eval_matches_full_duckdb_roundtrip`, which
+  runs the corpus through the full store path and asserts **identical** issue
+  membership and finding→asset map. The persistence path itself remains covered by
+  `test_store.py` (incl. the column-order regression) and the real-DB
+  `fce resolve`/`dedupe` run.
+- **`P_DEB_ALIAS = 0.05` is an unmeasured estimate.** The pypi rate is grounded
+  (11/203); the Debian DLA/DSA divergence rate is a placeholder flagged in
+  `docs/METRICS.md` for Phase-3 re-validation against real deb/rpm scanner output.
+- **Precision is exactly 1.000 on the synthetic hard negatives.** Honest for
+  deterministic Tier 2 (each hard negative differs in one key field), but it means
+  precision has no *real* stress until Tier 3 (Phase 4) introduces probabilistic
+  merges; the false-merge taxonomy category is wired and currently empty.
 - **Resolver not exercised on real data beyond STRONG–STRONG** (see caveat above).
-  The first real test of contradiction/weak/pollution logic is Phase 3.
+  The first real test of contradiction/weak/pollution logic is Phase 3. (Phase 2
+  now exercises those paths on *synthetic* host findings via HN5/HN6/HN7.)
 - **`read_findings()` rehydrates only persisted columns.** SAST/secret-specific
   fields (`repo`, `file_path`, `snippet_hash`, `control_id`, `description`, etc.)
   are not stored as columns, so a store-loaded Finding has them as `None`. This is
@@ -131,6 +209,18 @@ structurally.
 
 ## Decisions differing from CLAUDE.md
 
+- **2026-08-14 — Phase 2 metrics are vuln-only by design.** SAST/misconfig fields
+  aren't rehydrated by the store until Phase 3, so measuring their dedup would score
+  a schema gap, not dedup quality. The generator still emits identity-bearing
+  DETECTION probes to exercise asset resolution, but pairwise dedup metrics cover
+  vuln findings only. Not a tech-stack deviation; a scoping decision. No CLAUDE.md
+  change needed.
+- **2026-08-14 — Phase 2 sides with CLAUDE.md P5 over the phase brief on package
+  aliases.** The brief listed `libssl1.1`/`openssl` as a duplicate mutation; that
+  contradicts the Phase-0 0-alias measurement (sibling binaries are distinct).
+  Case-folding (`Pillow`/`pillow`) is a duplicate (M6, caught); sibling binaries are
+  a **hard negative** (HN2, refused). The stale example was corrected in
+  `docs/plans/PHASE-2-synthetic-data-eval.md`.
 - **2026-08-12 — Phase 1: `MergeDecision.tier` gains `"identity"`.** The resolver
   emits the same audit record for asset merges/refusals as dedup does for issues,
   but §5's Literal was dedup-only (`exact|fingerprint|semantic|manual`). Added

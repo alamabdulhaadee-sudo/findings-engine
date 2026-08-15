@@ -30,6 +30,24 @@ The missed merges are, from your Phase 2 failure taxonomy, things like:
 
 Your job is to lift recall to ~0.87 while holding precision ≥0.93.
 
+> **Planning input from Phase 2 (measured 2026-08-14, not assumed) — re-scope OSV
+> alias resolution.** The setup above assumed Tier 1+2 recall ~0.65 with GHSA↔CVE
+> aliasing as the dominant gap. The Phase-2 harness measured otherwise on the real
+> deb-heavy corpus: **recall 0.930**, and of the 244 missed dupes the failure
+> taxonomy breaks down as **171 `CVE↔DLA/DSA` (Debian), 66 vendor-native-only (no
+> advisory id), and only 7 `CVE↔GHSA`.**
+>
+> Consequence: **OSV alias resolution — scoped assuming GHSA was the dominant gap —
+> closes at most the 7 GHSA cases and likely not most of the 171 Debian ones**,
+> because Debian DLA/DSA advisories frequently have no clean OSV alias back to a
+> CVE. So Phase 4 must **not** treat "add OSV alias lookup" as the recall lever.
+> Plan for a Debian-advisory → CVE resolution path (Debian Security Tracker /
+> `debian_advisory` mapping, or the DSA/DLA→CVE lists) as a *separate* deterministic
+> step, and expect the remaining `unfingerprintable` (66) and Debian-alias residue
+> to be what semantic Tier 3 and the review band actually have to carry. Re-derive
+> these counts from `fce evaluate` on the Phase-3 (multi-source) corpus before
+> committing the alias design — the mix will shift again when rpm/SAST arrive.
+
 ---
 
 ## 4.1 — Blocking (do this first, it is not optional)

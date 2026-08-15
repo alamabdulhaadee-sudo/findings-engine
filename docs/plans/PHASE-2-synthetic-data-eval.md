@@ -93,8 +93,11 @@ For each finding selected for duplication, emit a variant with 1–4 mutations:
 - Different severity label
 - `CVE-X` in one, the aliased `GHSA-Y` in the other
 - Timestamp offset within the correlation window
-- Different but equivalent package name form (`Pillow` / `pillow`, `libssl1.1` /
-  `openssl`)
+- Different but equivalent package name form — **case/normalization only**
+  (`Pillow` / `pillow`), which `canonicalize_package` folds. **NOTE (corrected
+  2026-08-14):** the original example `libssl1.1` / `openssl` is **wrong** — Phase 0
+  measured sibling binaries as *distinct* packages, so merging them is a false
+  merge (P5). They belong in **hard negatives**, not here.
 - Version format difference (`1.1.1f` / `1.1.1f-1ubuntu2.19`)
 - Different source attribution
 
@@ -117,6 +120,10 @@ Without these, your precision number is meaningless. Generate pairs that look
 similar but genuinely differ:
 
 - Same CVE, **different asset** (most common false-merge cause)
+- **Sibling binaries** built from one source (`openssl` / `libssl1.1`) on the same
+  asset — genuinely distinct packages (Phase 0, P5); must NOT merge
+- Same package + CVE across ecosystems (`jinja2` pypi vs deb) — distinct packages
+- Same package on one asset but **two different CVEs** — distinct issues
 - Same CWE, same repo, **adjacent line, different sink**
 - Same control ID, **different cloud account**
 - Same package + CVE, but one is `dev` dependency and one is `prod`

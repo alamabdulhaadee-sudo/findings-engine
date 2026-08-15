@@ -259,9 +259,37 @@ def synth(
     assets: int = typer.Option(500, "--assets"),
     findings: int = typer.Option(20000, "--findings"),
     seed: int = typer.Option(42, "--seed"),
+    out: str = typer.Option("data/synthetic/", "--out"),
 ) -> None:
-    """Generate labeled synthetic findings. [Phase 2]"""
-    raise NotImplementedError("Phase 2")
+    """Generate labeled synthetic findings. [Phase 2]
+
+    Real Trivy/Grype findings already in the store are used as templates AND kept
+    in the corpus (synthetic never replaces real). Output is deterministic in
+    ``--seed``: re-running writes byte-identical files.
+    """
+    from fce.evaluate import write_dataset
+    from fce.synth import generate
+
+    store = DuckDBStore(DB_PATH)
+    try:
+        real = store.read_findings()
+    finally:
+        store.close()
+
+    corpus, gt = generate(real, n_assets=assets, n_findings=findings, seed=seed)
+    write_dataset(out, corpus, gt)
+    console.print(
+        f"[bold]synth[/bold]: wrote {len(corpus)} findings "
+        f"({len(gt.real_finding_ids)} real + {len(corpus) - len(gt.real_finding_ids)} synthetic) "
+        f"and labels to {out}"
+    )
+    console.print(
+        f"  labeled pairs: {len(gt.duplicate_pairs)} duplicates, "
+        f"{len(gt.hard_negative_pairs)} dedup hard-negatives "
+        f"({100 * gt.hard_negative_fraction():.0f}% of dedup pairs), "
+        f"{len(gt.asset_hard_negative_pairs)} asset hard-negatives, "
+        f"{len(gt.asset_positive_pairs)} positive controls."
+    )
 
 
 @app.command()
@@ -270,7 +298,13 @@ def evaluate(
     report: str = typer.Option("docs/METRICS.md", "--report"),
 ) -> None:
     """Measure accuracy against labeled ground truth. [Phase 2]"""
-    raise NotImplementedError("Phase 2")
+    from fce.evaluate import evaluate_dataset
+
+    ds = Path(dataset)
+    if not (ds / "findings.json").exists():
+        console.print(f"[yellow]No dataset at {dataset}. Run `fce synth` first.[/yellow]")
+        raise typer.Exit(1)
+    evaluate_dataset(dataset, report, console)
 
 
 @app.command()
