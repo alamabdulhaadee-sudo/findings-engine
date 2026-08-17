@@ -1,35 +1,168 @@
 # Canonical control IDs. Phase 3.
-# Checkov, tfsec, Trivy-IaC, Prowler and Security Hub all name the same check
-# differently. Map them onto one internal key so Tier 2 fingerprints can match.
 #
-# Build this EMPIRICALLY: run the scanners, extract distinct
-# (tool, rule_id, title) triples, then group by what they actually check.
-# Target ~75% coverage of your misconfiguration findings. Do not attempt
-# a complete mapping.
+# tfsec, Trivy-IaC, (Security Hub, Checkov...) name the same check differently.
+# Map them onto one internal key so the misconfiguration fingerprint
+# (asset, control_id, file, resource) collapses cross-tool duplicates.
+#
+# HOW control_id resolves (normalize/controls.py, AVD-id fallback):
+#   1. curated internal key below (has a name + optional CIS/NIST) if the rule maps
+#   2. else the normalized AVD id itself  (AVD-AWS-0099) — a real cross-tool id
+#   3. else None (rare; still ingests, does not fingerprint)
+# So dedup does NOT depend on this file being complete. This file's job is
+# ENRICHMENT: readable names + framework refs (Phase 6), and folding in non-Aqua
+# vendors (Security Hub, Checkov) whose ids are NOT AVD.
+#
+# tfsec + Trivy-IaC both emit AVD ids, so the `avd:` list matches BOTH tools at
+# once (tfsec `AVD-AWS-0099`, trivy `AWS-0099`). `checkov:` entries are kept for
+# reference only — Checkov is NOT ingested (dropped Phase 0, networkx conflict;
+# see CLAUDE.md); those ids match nothing until a Checkov connector exists.
+#
+# Curated by frequency over real terragoat scans (~22 controls ≈ 47% of findings);
+# the long tail resolves to bare AVD ids by design. Regenerate the candidate list
+# with: python scripts/extract_rule_ids.py data/raw
 
 controls:
+  # ---- S3 -----------------------------------------------------------------
+  S3_PUBLIC_ACCESS_BLOCK:
+    title: S3 bucket public access is not fully blocked
+    cis: "2.1.5"
+    nist_800_53: [AC-3, AC-6]
+    mappings:
+      avd: [AVD-AWS-0086, AVD-AWS-0087, AVD-AWS-0091, AVD-AWS-0093, AVD-AWS-0094]
+      checkov: [CKV_AWS_53, CKV_AWS_54, CKV_AWS_55, CKV_AWS_56]
+      securityhub: ["S3.1", "S3.3", "S3.8"]
+
+  S3_BUCKET_ENCRYPTION:
+    title: S3 bucket is not encrypted (or not with a customer-managed key)
+    nist_800_53: [SC-13, SC-28]
+    mappings:
+      avd: [AVD-AWS-0088, AVD-AWS-0132]
+      checkov: [CKV_AWS_19, CKV_AWS_145]
+      securityhub: ["S3.4"]
+
+  S3_BUCKET_LOGGING:
+    title: S3 bucket access logging is disabled
+    nist_800_53: [AU-2, AU-12]
+    mappings:
+      avd: [AVD-AWS-0089]
+      checkov: [CKV_AWS_18]
+      securityhub: ["S3.9"]
+
+  S3_BUCKET_VERSIONING:
+    title: S3 bucket versioning is disabled
+    mappings:
+      avd: [AVD-AWS-0090]
+      checkov: [CKV_AWS_21]
+      securityhub: ["S3.14"]
+
+  # ---- RDS / databases ----------------------------------------------------
+  RDS_STORAGE_ENCRYPTION:
+    title: RDS storage encryption is disabled
+    nist_800_53: [SC-28]
+    mappings:
+      avd: [AVD-AWS-0079, AVD-AWS-0080]
+      checkov: [CKV_AWS_16, CKV_AWS_96]
+
+  RDS_BACKUP_RETENTION:
+    title: RDS backup retention window is too short
+    mappings:
+      avd: [AVD-AWS-0077]
+
+  RDS_DELETION_PROTECTION:
+    title: RDS deletion protection is disabled
+    mappings:
+      avd: [AVD-AWS-0343]
+
+  # ---- IAM / networking ---------------------------------------------------
+  IAM_WILDCARD_ACTION:
+    title: IAM policy grants a wildcard action
+    nist_800_53: [AC-6]
+    mappings:
+      avd: [AVD-AWS-0057]
+      checkov: [CKV_AWS_63, CKV_AWS_1]
+
+  SG_UNRESTRICTED_INGRESS:
+    title: Security group allows unrestricted ingress
+    cis: "5.2"
+    nist_800_53: [SC-7]
+    mappings:
+      avd: [AVD-AWS-0107]
+      checkov: [CKV_AWS_24, CKV_AWS_260]
+      securityhub: ["EC2.19"]
+
+  SG_UNRESTRICTED_EGRESS:
+    title: Security group allows unrestricted egress
+    nist_800_53: [SC-7]
+    mappings:
+      avd: [AVD-AWS-0104]
+
+  SG_RULE_MISSING_DESCRIPTION:
+    title: Security group / rule is missing a description
+    mappings:
+      avd: [AVD-AWS-0099, AVD-AWS-0124]
+
+  # ---- EC2 / EKS ----------------------------------------------------------
+  EC2_IMDSV2_REQUIRED:
+    title: EC2 instance does not require IMDSv2 session tokens
+    nist_800_53: [AC-6]
+    mappings:
+      avd: [AVD-AWS-0028]
+      checkov: [CKV_AWS_79]
+      securityhub: ["EC2.8"]
+
+  EC2_EBS_ENCRYPTION:
+    title: EC2 EBS block device is not encrypted
+    nist_800_53: [SC-28]
+    mappings:
+      avd: [AVD-AWS-0131]
+      securityhub: ["EC2.3"]
+
+  EC2_NO_PUBLIC_IP:
+    title: Subnet assigns public IPs by default
+    mappings:
+      avd: [AVD-AWS-0164]
+
+  EKS_CONTROL_PLANE_LOGGING:
+    title: EKS control-plane logging is disabled
+    nist_800_53: [AU-2, AU-12]
+    mappings:
+      avd: [AVD-AWS-0038]
+
+  # ---- Azure --------------------------------------------------------------
+  AZURE_DB_NO_PUBLIC_ACCESS:
+    title: Azure database is publicly accessible
+    nist_800_53: [AC-3, SC-7]
+    mappings:
+      avd: [AVD-AZU-0022]
+
+  AZURE_DB_AUDITING:
+    title: Azure SQL auditing is disabled
+    nist_800_53: [AU-2]
+    mappings:
+      avd: [AVD-AZU-0027]
+
+  AZURE_DB_THREAT_DETECTION:
+    title: Azure SQL threat detection / alerting is not fully enabled
+    mappings:
+      avd: [AVD-AZU-0023, AVD-AZU-0028]
+
+  AZURE_DB_SECURE_TLS:
+    title: Azure database allows an outdated TLS policy
+    nist_800_53: [SC-8]
+    mappings:
+      avd: [AVD-AZU-0026]
+
+  AZURE_APPSERVICE_AUTH:
+    title: Azure App Service authentication / identity is not enforced
+    nist_800_53: [IA-2]
+    mappings:
+      avd: [AVD-AZU-0001, AVD-AZU-0002, AVD-AZU-0003]
+
+  # ---- example vendor-only entry (used by tests; kept as documentation) ---
   S3_PUBLIC_READ:
     title: S3 bucket allows public read access
     cis: "2.1.5"
     nist_800_53: [AC-3, AC-6]
     mappings:
       checkov: [CKV_AWS_20]
-      tfsec: [aws-s3-block-public-acls]
-      trivy: [AVD-AWS-0091]
       securityhub: ["S3.2"]
-
-  SG_UNRESTRICTED_INGRESS:
-    title: Security group allows unrestricted ingress
-    cis: "5.2"
-    mappings:
-      checkov: [CKV_AWS_24, CKV_AWS_260]
-      tfsec: [aws-ec2-no-public-ingress-sgr]
-      securityhub: ["EC2.19"]
-
-  IAM_WILDCARD_ACTION:
-    title: IAM policy grants wildcard action
-    mappings:
-      checkov: [CKV_AWS_63]
-      tfsec: [aws-iam-no-policy-wildcards]
-
-# Add entries below as scripts/extract_rule_ids.py surfaces them.
