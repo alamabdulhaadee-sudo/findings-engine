@@ -1,0 +1,69 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "rules": [
+            {
+              "id": "python.lang.security.sqli.exec",
+              "shortDescription": {"text": "SQL injection via string formatting"},
+              "defaultConfiguration": {"level": "error"},
+              "properties": {
+                "tags": [
+                  "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')",
+                  "OWASP-A03:2021 - Injection",
+                  "security"
+                ]
+              }
+            },
+            {
+              "id": "python.lang.security.weak-hash",
+              "shortDescription": {"text": "Weak hashing algorithm"},
+              "defaultConfiguration": {"level": "warning"},
+              "properties": {"tags": ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm", "security"]}
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.lang.security.sqli.exec",
+          "message": {"text": "Detected SQL statement built from user input."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "targets/fixture-repo/app.py", "uriBaseId": "%SRCROOT%"},
+                "region": {
+                  "startLine": 42,
+                  "endLine": 42,
+                  "startColumn": 5,
+                  "endColumn": 60,
+                  "snippet": {"text": "cursor.execute(\"SELECT * FROM users WHERE name = '%s'\" % name)"}
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "python.lang.security.weak-hash",
+          "message": {"text": "Weak hash md5 used."},
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {"uri": "targets/fixture-repo/app.py"},
+                "region": {
+                  "startLine": 60,
+                  "endLine": 60,
+                  "snippet": {"text": "digest = hashlib.md5(payload).hexdigest()"}
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

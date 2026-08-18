@@ -1,0 +1,36 @@
+{
+  "errors": [],
+  "generated_at": "2026-08-15T00:00:00Z",
+  "metrics": {"_totals": {"loc": 120}},
+  "results": [
+    {
+      "code": "41 def lookup(name):\n42     cursor.execute(\"SELECT * FROM users WHERE name = '%s'\" % name)\n43     return cursor.fetchall()\n",
+      "col_offset": 4,
+      "end_col_offset": 60,
+      "filename": "targets/fixture-repo/app.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {"id": 89, "link": "https://cwe.mitre.org/data/definitions/89.html"},
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 42,
+      "line_range": [42],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "25 app.config['SECRET_KEY'] = 'secret'\n",
+      "col_offset": 11,
+      "end_col_offset": 28,
+      "filename": "targets/fixture-repo/app.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {"id": 259, "link": "https://cwe.mitre.org/data/definitions/259.html"},
+      "issue_severity": "LOW",
+      "issue_text": "Possible hardcoded password: 'secret'",
+      "line_number": 25,
+      "line_range": [25],
+      "test_id": "B105",
+      "test_name": "hardcoded_password_string"
+    }
+  ]
+}

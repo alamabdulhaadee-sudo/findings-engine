@@ -48,6 +48,39 @@ Your job is to lift recall to ~0.87 while holding precision ≥0.93.
 > these counts from `fce evaluate` on the Phase-3 (multi-source) corpus before
 > committing the alias design — the mix will shift again when rpm/SAST arrive.
 
+> **Planning input from Phase 3 (measured 2026-08-17) — CWE taxonomy divergence is a
+> real failure category.** On the real `app/app.py` Semgrep↔Bandit anchor, the
+> reformat-invariant `snippet_hash` converges on **all 3** sinks both tools flag on
+> the same line, but Tier 2 merges only **1** — because the SAST key includes
+> `cwe_ids[0]` and the two tools assign **different CWEs to the same sink**:
+> - line 261 SQL injection: Bandit `CWE-89` vs Semgrep `CWE-915`/`CWE-704`
+> - line 329 `yaml.load`: Semgrep `CWE-502` vs Bandit `CWE-20`
+> - line 141 `md5(password)`: both `CWE-327` → the one that merged.
+>
+> This is structurally the **same phenomenon as scanner severity divergence and
+> `CVE↔DLA/DSA` advisory divergence**: independent tools classify one real finding
+> under different taxonomy nodes. It is precision-safe at Tier 2 (a miss, never a
+> false merge), so it belongs to the Tier-3 semantic bridge under the review band.
+> **Design implication for 4.1 blocking:** add a `sast:{repo}:{file}:{snippet_hash}`
+> block that is **NOT** CWE-gated (the `cwe:{repo}:{cwe}` block above cannot pair
+> divergent-CWE findings), and let the classifier treat same-statement/different-CWE
+> as a strong merge signal. Do **not** simply drop CWE from the Tier-2 key to force
+> the merge — that is a deterministic-tier change hiding a taxonomy problem the
+> review band should adjudicate.
+>
+> **The measured miss decomposition now spans four vocabulary-divergence categories**
+> (all the same phenomenon — see `docs/DESIGN.md §8`), and Tier 3 must carry each:
+> | category | measured | Tier-3 lever |
+> |---|---|---|
+> | `CVE ↔ DLA/DSA` (Debian) | 171 of 244 vuln misses | Debian-advisory→CVE resolution (deterministic, not OSV) |
+> | vendor-native-only (no advisory id) | 66 | title/package similarity + review band |
+> | `CVE ↔ GHSA` | 7 | OSV alias lookup |
+> | **CWE taxonomy divergence (SAST)** | **2 of 3 shared app.py sinks** | non-CWE-gated `snippet_hash` block + classifier |
+>
+> Re-derive the first three from `fce evaluate` on the multi-source corpus before
+> committing the alias design; the SAST row will grow once juice-shop/NodeGoat
+> cross-tool pairs beyond the single-file anchor are labeled.
+
 ---
 
 ## 4.1 — Blocking (do this first, it is not optional)

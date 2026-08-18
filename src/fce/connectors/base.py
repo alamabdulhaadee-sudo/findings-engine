@@ -7,9 +7,11 @@ findings, the per-scan coverage outcome, and any records that could not be
 parsed so they can be quarantined rather than dropped silently).
 """
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from fce.models import Finding, ScanOutcome
@@ -22,6 +24,12 @@ class IngestContext:
     target: str  # e.g. "python:3.8-slim" (usually the file stem)
     scanned_at: datetime
     image_digest: str | None = None  # asset hint if the payload lacks a repo digest
+    # Phase 3: the repository a SAST/IaC scan ran against. tfsec and Trivy-IaC scan
+    # the SAME checkout but report file paths differently (tfsec absolute, Trivy
+    # repo-relative), so neither payload alone tells us they are the same asset.
+    # This hint (a slug or URL) is the STRONG repo_url identity claim both emit, so
+    # their findings resolve to one asset and can corroborate.
+    repo_url: str | None = None
 
 
 @dataclass
@@ -75,3 +83,61 @@ def ecosystem_from_purl(purl: str | None) -> str | None:
     if not purl or not purl.startswith("pkg:"):
         return None
     return purl[len("pkg:") :].split("/", 1)[0].split("@", 1)[0] or None
+
+
+# ----- repo / source-path helpers (Phase 3 SAST + IaC) -----------------------
+
+# ``.../targets/<repo>/<rel>`` — the layout scripts/fetch_targets.sh clones into.
+# Matching it lets a scan whose paths carry the checkout prefix (Semgrep, Bandit,
+# tfsec absolute) recover both the repo slug AND the repo-relative file path with
+# no external hint, while Trivy-IaC (already repo-relative) relies on the hint.
+_TARGETS_RE = re.compile(r"^(?:.*/)?targets/(?P<repo>[^/]+)/(?P<rel>.+)$")
+
+
+def repo_slug(repo_url: str | None) -> str | None:
+    """Last path segment of a repo URL/slug, ``.git`` stripped, lowercased.
+
+    ``https://github.com/we45/Vulnerable-Flask-App.git`` -> ``vulnerable-flask-app``.
+    The slug is the asset-identity value, so tfsec and Trivy-IaC scanning one repo
+    must produce the same slug to merge.
+    """
+    if not repo_url:
+        return None
+    tail = repo_url.strip().rstrip("/").rsplit("/", 1)[-1].lower()
+    if tail.endswith(".git"):
+        tail = tail[:-4]
+    return tail or None
+
+
+def split_repo_path(raw_path: str | None, *, repo_url: str | None = None) -> tuple[str | None, str]:
+    """Return ``(repo_identity, repo_relative_path)`` for a scanned file.
+
+    The repo identity comes from ``repo_url`` when given (authoritative — this is how
+    Trivy-IaC, whose paths are already repo-relative, joins tfsec on one asset);
+    otherwise it is inferred from a ``targets/<repo>/`` checkout prefix. The path is
+    always reduced to repo-relative and forward-slashed so two tools reporting the
+    same file under different prefixes agree.
+    """
+    p = (raw_path or "").replace("\\", "/").strip()
+    match = _TARGETS_RE.match(p)
+    if match:
+        return (repo_slug(repo_url) or match.group("repo").lower(), match.group("rel").lstrip("/"))
+    return repo_slug(repo_url), p.lstrip("/")
+
+
+def read_source_lines(raw_path: str | None) -> Sequence[str] | None:
+    """Best-effort read of a scanned source file's lines, or ``None`` if unavailable.
+
+    Reconstructing the bracket-balanced statement (``normalize.snippet``) from the
+    real file gives the highest-fidelity, tool-agnostic ``snippet_hash`` — the same
+    text for Bandit's one-line window and Semgrep's multi-line region. Absent the
+    file (replay on another machine, committed fixtures), the connector falls back
+    to the snippet the scanner embedded. Never raises: a missing file is a fallback,
+    not an ingest failure.
+    """
+    if not raw_path:
+        return None
+    try:
+        return Path(raw_path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, ValueError):
+        return None

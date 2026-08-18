@@ -63,6 +63,23 @@ Fix: "Patch Terraform module M — resolves C across N provisioned resources"
 The TerraGoat data from Phase 3 gives you this directly. This is the cleanest
 demo because the causal chain is fully visible in the repo.
 
+> **Carry-over from Phase 3 — some control-level collapse already happened in Tier
+> 2; do not re-collapse it or double-count the reduction (measured 2026-08-17).**
+> The misconfiguration fingerprint `(asset, control_id, file, resource)` already
+> folds *sibling AVD sub-checks that co-occur on one resource* into one issue,
+> because `control_id` is canonical: the 5 AWS S3 public-access AVDs
+> (`AVD-AWS-0086/0087/0091/0093/0094`) on one bucket, and the 3 Azure app-service
+> auth AVDs (`AVD-AZU-0001/0002/0003`) on one app service, are each already **one
+> issue**, not five/three. Concretely this turned 206 raw `(avd, file, resource)`
+> tfsec↔Trivy pairs into **170** corroborated issues — that 36-pair reduction is
+> *root-cause grouping living inside a Tier-2 key*, and it is already banked.
+> Phase 5's job is the **next** level up: grouping distinct `control_id`s across
+> resources by shared `IAC_MODULE` (e.g. "patch module M → resolves controls C1..Cn
+> across N resources"). If a group-validation or reduction-ratio metric also counts
+> the intra-control AVD folding, you will **double-count** the collapse and overstate
+> the Phase-5 reduction. Measure Phase-5 reduction as *issues → actions*, starting
+> from the already-deduped 170, never from the 206 raw pairs.
+
 ### 3. Shared dependency manifest
 
 ```

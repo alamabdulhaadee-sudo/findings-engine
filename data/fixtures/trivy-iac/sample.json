@@ -1,0 +1,54 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "terragoat",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "terraform/aws/ec2.tf",
+      "Class": "config",
+      "Type": "terraform",
+      "Misconfigurations": [
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AWS-0107",
+          "Title": "An ingress security group rule allows traffic from /0.",
+          "Description": "Opening up ports to the public internet is generally to be avoided.",
+          "Message": "Security group rule allows ingress from public internet.",
+          "Namespace": "builtin.aws.ec2.aws0107",
+          "Severity": "CRITICAL",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0107",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Resource": "aws_security_group.web-node",
+            "Provider": "AWS",
+            "Service": "ec2",
+            "StartLine": 94,
+            "EndLine": 95
+          }
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AWS-0164",
+          "Title": "A subnet assigns public IP addresses by default.",
+          "Message": "Subnet associates public IP address.",
+          "Severity": "HIGH",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Resource": "aws_subnet.public",
+            "Service": "ec2",
+            "StartLine": 10,
+            "EndLine": 12
+          }
+        },
+        {
+          "Type": "Terraform Security Check",
+          "ID": "AWS-0088",
+          "Title": "Passed check must be dropped.",
+          "Severity": "HIGH",
+          "Status": "PASS",
+          "CauseMetadata": {"Resource": "aws_s3_bucket.ok", "Service": "s3"}
+        }
+      ]
+    }
+  ]
+}

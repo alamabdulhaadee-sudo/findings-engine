@@ -118,9 +118,10 @@ fce serve
 ```
 src/fce/
   models/       Finding, Asset, Issue, RemediationAction, claims, MergeDecision
-  connectors/   trivy grype semgrep bandit tfsec splunk sentinel securityhub
-                (checkov dropped — see Locked technical decisions deviations)
-  normalize/    OCSF mapping, packages, severity, paths, identifiers, snippet
+  connectors/   trivy grype semgrep bandit tfsec trivy_iac splunk sentinel
+                securityhub  (checkov dropped — see Locked technical decisions)
+  normalize/    OCSF mapping, packages, severity, paths, identifiers, snippet,
+                sarif, controls
   resolve/      claim_graph, resolver, report
   dedupe/       tier1_exact, tier2_fingerprint, blocking, features,
                 tier3_semantic, cohesion, issue_builder
@@ -173,6 +174,17 @@ package_manifest, ...) · `Finding` · `Asset` · `Issue` · `RemediationAction`
 gains **`"identity"`** for asset-resolution merges/refusals (§5 was dedup-only:
 `exact|fingerprint|semantic|manual`). The resolver emits the same audit record for
 asset merges as dedup does for issues. `MASTER-CONTEXT §5` reflects this.
+
+**Phase 3 additions to §5** (decision records in `docs/STATE.md`): SAST/IaC connectors
+emit a STRONG `repo_url` `IdentityClaim` (via the `IngestContext.repo_url` hint) so a
+repo's findings resolve to one asset; `Finding.control_id` is a **canonical**
+misconfiguration key (`normalize.controls`: curated internal key, else the reconciled
+AVD id, else `None`). Misconfiguration dedup keys on `(asset, control_id, file_path,
+resource)` and SAST on `(repo, file_path, cwe, snippet_hash)` — both reuse the
+existing `fingerprint` tier (no new `MergeDecision.tier` value). **checkov is
+permanently excluded** (networkx conflict), so IaC corroboration is **2-way** (tfsec +
+Trivy-IaC); the brief's `corroboration_count == 3` acceptance criterion is reframed to
+`== 2`.
 
 Invariants that must hold and should be covered by tests:
 

@@ -34,18 +34,32 @@ def version() -> None:
 
 @app.command()
 def ingest(
-    source: str = typer.Option(..., "--source"), path: str = typer.Option(..., "--path")
+    source: str = typer.Option(..., "--source"),
+    path: str = typer.Option(..., "--path"),
+    repo_url: str | None = typer.Option(
+        None,
+        "--repo-url",
+        help="Repo a SAST/IaC scan ran against; the STRONG repo_url identity claim "
+        "that resolves tfsec and Trivy-IaC (and Semgrep/Bandit) to one asset.",
+    ),
 ) -> None:
-    """Ingest scanner output into the store. [Phase 0]"""
+    """Ingest scanner output into the store. [Phase 0; SARIF/IaC sources Phase 3]
+
+    Connectors read committed payloads (JSON/SARIF), so ``--path`` is inherently
+    replay mode — the project runs with no credentials or network.
+    """
     if source not in CONNECTORS:
         console.print(f"[red]Unknown source '{source}'. Known: {', '.join(CONNECTORS)}[/red]")
         raise typer.Exit(1)
     connector = CONNECTORS[source]
     target = Path(path)
-    files = sorted(target.glob("*.json")) if target.is_dir() else [target]
+    if target.is_dir():
+        files = sorted(p for ext in ("*.json", "*.sarif") for p in target.glob(ext))
+    else:
+        files = [target]
     files = [f for f in files if f.is_file()]
     if not files:
-        console.print(f"[yellow]No JSON files found at {path}[/yellow]")
+        console.print(f"[yellow]No JSON/SARIF files found at {path}[/yellow]")
         raise typer.Exit(1)
 
     store = DuckDBStore(DB_PATH)
@@ -56,7 +70,7 @@ def ingest(
         except (OSError, json.JSONDecodeError) as exc:
             console.print(f"[red]skip {fp.name}: {exc}[/red]")
             continue
-        ctx = IngestContext(target=fp.stem, scanned_at=datetime.now(UTC))
+        ctx = IngestContext(target=fp.stem, scanned_at=datetime.now(UTC), repo_url=repo_url)
         result = connector.read(payload, ctx)
         new, same, q = store.upsert_findings(result.findings)
         store.upsert_scan_outcome(result.outcome)

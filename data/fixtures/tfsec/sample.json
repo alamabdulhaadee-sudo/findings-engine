@@ -1,0 +1,58 @@
+{
+  "results": [
+    {
+      "rule_id": "AVD-AWS-0107",
+      "long_id": "aws-ec2-no-public-ingress-sgr",
+      "rule_description": "An ingress security group rule allows traffic from /0.",
+      "rule_provider": "aws",
+      "rule_service": "ec2",
+      "severity": "CRITICAL",
+      "status": 0,
+      "resource": "aws_security_group.web-node",
+      "location": {
+        "filename": "/home/dev/targets/terragoat/terraform/aws/ec2.tf",
+        "start_line": 94,
+        "end_line": 95
+      }
+    },
+    {
+      "rule_id": "AVD-AWS-0107",
+      "long_id": "aws-ec2-no-public-ingress-sgr",
+      "rule_description": "An ingress security group rule allows traffic from /0.",
+      "rule_provider": "aws",
+      "rule_service": "ec2",
+      "severity": "CRITICAL",
+      "status": 0,
+      "resource": "aws_security_group.default",
+      "location": {
+        "filename": "/home/dev/targets/terragoat/terraform/aws/db-app.tf",
+        "start_line": 117,
+        "end_line": 134
+      }
+    },
+    {
+      "rule_id": "AVD-AWS-0178",
+      "long_id": "aws-ec2-require-vpc-flow-logs-for-all-vpcs",
+      "rule_description": "VPC Flow Logs is a feature that enables capture of IP traffic.",
+      "rule_provider": "aws",
+      "rule_service": "ec2",
+      "severity": "MEDIUM",
+      "status": 0,
+      "resource": "aws_vpc.default",
+      "location": {
+        "filename": "/home/dev/targets/terragoat/terraform/aws/vpc.tf",
+        "start_line": 1,
+        "end_line": 3
+      }
+    },
+    {
+      "rule_id": "AVD-AWS-0088",
+      "rule_description": "Passed check, must be dropped.",
+      "rule_service": "s3",
+      "severity": "HIGH",
+      "status": 1,
+      "resource": "aws_s3_bucket.ok",
+      "location": {"filename": "/home/dev/targets/terragoat/terraform/aws/s3.tf", "start_line": 5, "end_line": 6}
+    }
+  ]
+}

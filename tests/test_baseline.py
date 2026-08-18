@@ -44,11 +44,16 @@ def test_baseline_matches_jq_measurements() -> None:
 
     python = next(a for a in assets_scanned_by_both(rows) if "1d52838a" in a)
     overlap = asset_overlap(rows, python)
-    assert (overlap["left"], overlap["right"], overlap["shared"]) == (221, 264, 203)
+    # 2026-08-17: data/raw was re-scanned 2026-08-15 (newer NVD/advisory DBs), so
+    # the Aug-10 snapshot's (221, 264, 203) rose to (225, 271, 208). The PARSER is
+    # unchanged and was re-verified against an independent distinct-vuln_id count on
+    # the new files (225/271/208 exactly) — the drift is the data, not the parser,
+    # so the ground-truth targets are updated, not hidden. See docs/STATE.md.
+    assert (overlap["left"], overlap["right"], overlap["shared"]) == (225, 271, 208)
 
     comparable, mismatches = one_to_one_agreement(rows)
-    assert comparable == 166  # python 120 + node 46
-    assert mismatches == []  # 100% name agreement
+    assert comparable == 169  # python 123 + node 46 (was 166 on the Aug-10 snapshot)
+    assert mismatches == []  # 100% name agreement — the invariant that must hold
 
     trivy_ubuntu = outcomes[("trivy", "ubuntu_18.04")]
     grype_ubuntu = outcomes[("grype", "ubuntu_18.04")]

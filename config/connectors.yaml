@@ -13,22 +13,30 @@ sources:
     enabled: true
     input_dir: data/raw/grype
 
+  # SAST — repo_url is passed per-file at ingest (`--repo-url`); it is the STRONG
+  # identity claim that resolves Semgrep and Bandit findings to one repo asset.
   semgrep:
-    enabled: false
+    enabled: true
     input_dir: data/raw/semgrep
-    format: sarif
+    format: sarif   # shared SARIF parser (also covers Trivy-IaC/CodeQL)
 
   bandit:
-    enabled: false
+    enabled: true
     input_dir: data/raw/bandit
+    repo_url: vulnerable-flask-app
 
-  checkov:
-    enabled: false
-    input_dir: data/raw/checkov
-
+  # Misconfiguration — tfsec + Trivy-IaC only. checkov is permanently excluded
+  # (pins networkx<2.7, conflicts with this project's networkx); IaC corroboration
+  # is 2-way, not 3-way. See CLAUDE.md / docs/STATE.md.
   tfsec:
-    enabled: false
+    enabled: true
     input_dir: data/raw/tfsec
+    repo_url: terragoat
+
+  trivy-iac:
+    enabled: true
+    input_dir: data/raw/trivy-iac
+    repo_url: terragoat   # required: Trivy-IaC paths are already repo-relative
 
   securityhub:
     enabled: false
